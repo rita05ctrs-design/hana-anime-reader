@@ -1,0 +1,623 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const PHONEME_VOWELS = ['aa', 'ih', 'ou', 'ee', 'oh'];
+const EMOTION_NAMES = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
+
+const CAMERA_PRESETS = {
+  portrait: { pos: [0, 1.44, 1.18], target: [0, 1.38, 0] },
+  bust:     { pos: [0, 1.32, 1.85], target: [0, 1.24, 0] },
+  full:     { pos: [0, 1.05, 3.15], target: [0, 0.95, 0] },
+};
+
+export class AnimeVRMStage {
+  constructor(canvas, opts = {}) {
+    this.canvas = canvas;
+    this.onLoadStart = opts.onLoadStart || (() => {});
+    this.onLoadProgress = opts.onLoadProgress || (() => {});
+    this.onLoadDone = opts.onLoadDone || (() => {});
+    this.onLoadError = opts.onLoadError || (() => {});
+
+    this.vrm = null;
+    this.currentModelUrl = null;
+    this.isSpeaking = false;
+    this.isListening = false;
+    this.isThinking = false;
+    this.isReadingBook = false;
+    this.audioLevel = 0;
+    this.currentWord = '';
+    this.targetEmotion = 'relaxed';
+    this.emotionIntensity = 0.25;
+    this.currentEmotions = { happy: 0, angry: 0, sad: 0, relaxed: 0.25, surprised: 0 };
+    this.currentMouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+
+    // Blink state
+    this.blinkTimer = 2.4;
+    this.blinkPhase = 0; // 0 = open, >0 = blinking
+    this.doubleBlinkQueued = false;
+
+    // Camera animation
+    this.camAnim = null;
+
+    // Mouse gentle eye tracking
+    this.pointerNDC = { x: 0, y: 0 };
+
+    this._initScene();
+    this._initLighting();
+    this._initEnvironment();
+    this._bindEvents();
+
+    this.clock = new THREE.Clock();
+    this.elapsed = 0;
+    this._raf = null;
+    this._animate();
+  }
+
+  _initScene() {
+    this.scene = new THREE.Scene();
+
+    const width = Math.max(this.canvas.clientWidth || 480, 1);
+    const height = Math.max(this.canvas.clientHeight || 560, 1);
+
+    this.camera = new THREE.PerspectiveCamera(28, width / height, 0.1, 30);
+    this.camera.position.set(...CAMERA_PRESETS.bust.pos);
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(width, height, false);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+
+    this.controls = new OrbitControls(this.camera, this.canvas);
+    this.controls.target.set(...CAMERA_PRESETS.bust.target);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.enablePan = false;
+    this.controls.minDistance = 0.85;
+    this.controls.maxDistance = 4.2;
+    this.controls.minPolarAngle = Math.PI * 0.28;
+    this.controls.maxPolarAngle = Math.PI * 0.68;
+    this.controls.update();
+
+    this.lookAtTarget = new THREE.Object3D();
+    this.lookAtTarget.position.set(0, 1.38, 2.2);
+    this.scene.add(this.lookAtTarget);
+
+    this.loader = new GLTFLoader();
+    this.loader.register((parser) => new VRMLoaderPlugin(parser));
+  }
+
+  _initLighting() {
+    // Soft warm anime studio three-point lighting
+    this.hemiLight = new THREE.HemisphereLight(0xfff7f2, 0xd8c6be, 0.95);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfff5ec, 1.35);
+    this.keyLight.position.set(1.4, 2.4, 2.2);
+    this.scene.add(this.keyLight);
+
+    this.fillLight = new THREE.DirectionalLight(0xfde8ef, 0.55);
+    this.fillLight.position.set(-1.8, 1.5, 1.4);
+    this.scene.add(this.fillLight);
+
+    // Warm sakura rim light for crisp anime silhouette
+    this.rimLight = new THREE.DirectionalLight(0xffccd9, 0.85);
+    this.rimLight.position.set(-0.6, 2.1, -2.0);
+    this.scene.add(this.rimLight);
+  }
+
+  _initEnvironment() {
+    // Subtle sunlit floating sakura / dust motes in 3D space
+    const count = 42;
+    const positions = new Float32Array(count * 3);
+    const speeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 3.4;
+      positions[i * 3 + 1] = 0.3 + Math.random() * 2.1;
+      positions[i * 3 + 2] = -1.6 + Math.random() * 2.0;
+      speeds[i] = 0.12 + Math.random() * 0.25;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this._particleSpeeds = speeds;
+
+    // Soft radial dot texture generated on offscreen canvas (zero external assets!)
+    const dotCanvas = document.createElement('canvas');
+    dotCanvas.width = 64;
+    dotCanvas.height = 64;
+    const ctx = dotCanvas.getContext('2d');
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 224, 232, 0.95)');
+    grad.addColorStop(0.45, 'rgba(255, 198, 214, 0.45)');
+    grad.addColorStop(1, 'rgba(255, 198, 214, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const dotTex = new THREE.CanvasTexture(dotCanvas);
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.065,
+      map: dotTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.particles = new THREE.Points(geo, mat);
+    this.scene.add(this.particles);
+
+    // Subtle soft circular shadow disc under feet
+    const shadowGeo = new THREE.CircleGeometry(0.55, 32);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x6b4e4e,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+    });
+    this.floorShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    this.floorShadow.rotation.x = -Math.PI / 2;
+    this.floorShadow.position.y = 0.002;
+    this.scene.add(this.floorShadow);
+  }
+
+  setNightMode(isNight) {
+    if (isNight) {
+      this.hemiLight.color.setHex(0xe8d9ff);
+      this.hemiLight.groundColor.setHex(0x2a2230);
+      this.hemiLight.intensity = 0.85;
+      this.keyLight.color.setHex(0xffdfb8);
+      this.keyLight.intensity = 1.28;
+      this.rimLight.color.setHex(0xff9bb8);
+      this.rimLight.intensity = 1.05;
+      this.particles.material.opacity = 0.55;
+    } else {
+      this.hemiLight.color.setHex(0xfff7f2);
+      this.hemiLight.groundColor.setHex(0xd8c6be);
+      this.hemiLight.intensity = 0.95;
+      this.keyLight.color.setHex(0xfff5ec);
+      this.keyLight.intensity = 1.35;
+      this.rimLight.color.setHex(0xffccd9);
+      this.rimLight.intensity = 0.85;
+      this.particles.material.opacity = 0.72;
+    }
+  }
+
+  _bindEvents() {
+    this._onResize = () => {
+      const parent = this.canvas.parentElement;
+      if (!parent) return;
+      const w = Math.max(parent.clientWidth, 1);
+      const h = Math.max(parent.clientHeight, 1);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h, false);
+    };
+
+    this._resizeObserver = new ResizeObserver(() => this._onResize());
+    if (this.canvas.parentElement) {
+      this._resizeObserver.observe(this.canvas.parentElement);
+    }
+    window.addEventListener('resize', this._onResize);
+
+    this._onPointerMove = (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      this.pointerNDC.x = THREE.MathUtils.clamp(nx, -1, 1);
+      this.pointerNDC.y = THREE.MathUtils.clamp(ny, -1, 1);
+    };
+    window.addEventListener('pointermove', this._onPointerMove, { passive: true });
+
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+  }
+
+  async loadModel(url) {
+    this.onLoadStart(url);
+    try {
+      const gltf = await new Promise((resolve, reject) => {
+        this.loader.load(
+          url,
+          resolve,
+          (xhr) => {
+            if (xhr.total > 0) {
+              this.onLoadProgress(Math.min(100, Math.round((xhr.loaded / xhr.total) * 100)));
+            }
+          },
+          reject
+        );
+      });
+
+      const vrm = gltf.userData.vrm;
+      if (!vrm) throw new Error('Le fichier ne contient pas de modèle VRM valide.');
+
+      // Cleanly dispose previous model
+      if (this.vrm) {
+        this.scene.remove(this.vrm.scene);
+        VRMUtils.deepDispose(this.vrm.scene);
+        this.vrm = null;
+      }
+
+      VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRMUtils.combineSkeletons(gltf.scene);
+
+      // Ensure BOTH VRM 0.x and VRM 1.0 face the camera (+Z)
+      VRMUtils.rotateVRM0(vrm);
+
+      vrm.scene.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.frustumCulled = false;
+        }
+      });
+
+      // Normalize standing height so feet touch y = 0 and head sits around y ~ 1.42
+      vrm.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(vrm.scene);
+      if (Number.isFinite(box.min.y)) {
+        vrm.scene.position.y -= box.min.y;
+      }
+      const height = box.max.y - box.min.y;
+      if (height > 0.5 && height < 3.0) {
+        const targetHeight = 1.56;
+        const scale = targetHeight / height;
+        vrm.scene.scale.setScalar(scale);
+        vrm.scene.updateMatrixWorld(true);
+        const box2 = new THREE.Box3().setFromObject(vrm.scene);
+        vrm.scene.position.y -= box2.min.y;
+      }
+
+      if (vrm.lookAt) {
+        vrm.lookAt.target = this.lookAtTarget;
+      }
+
+      this.vrm = vrm;
+      this.currentModelUrl = url;
+      this.scene.add(vrm.scene);
+
+      // Immediately apply natural arms-down pose so she never flashes a T-pose
+      this._applyPose(0, 0.016);
+      this.vrm.update(0.016);
+
+      // Recalibrate camera nicely to actual head bone height with generous top headroom below HUD pills
+      const head = vrm.humanoid?.getNormalizedBoneNode('head');
+      if (head) {
+        const headPos = new THREE.Vector3();
+        head.getWorldPosition(headPos);
+        const headY = THREE.MathUtils.clamp(headPos.y, 1.15, 1.65);
+        CAMERA_PRESETS.portrait.pos = [0, headY + 0.04, 1.28];
+        CAMERA_PRESETS.portrait.target = [0, headY - 0.04, 0];
+        CAMERA_PRESETS.bust.pos = [0, headY - 0.04, 2.08];
+        CAMERA_PRESETS.bust.target = [0, headY - 0.14, 0];
+        CAMERA_PRESETS.full.pos = [0, headY * 0.68, 3.25];
+        CAMERA_PRESETS.full.target = [0, headY * 0.62, 0];
+        this.setCameraPreset('bust', false);
+      }
+
+      // Greet with a warm smile!
+      this.setEmotion('happy', 0.65);
+      setTimeout(() => {
+        if (!this.isSpeaking) this.setEmotion('relaxed', 0.25);
+      }, 2200);
+
+      this.onLoadDone(vrm);
+    } catch (err) {
+      console.error('VRM load error:', err);
+      this.onLoadError(err);
+    }
+  }
+
+  setCameraPreset(presetName, animate = true) {
+    const preset = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.bust;
+    if (!animate) {
+      this.camera.position.set(...preset.pos);
+      this.controls.target.set(...preset.target);
+      this.controls.update();
+      this.camAnim = null;
+      return;
+    }
+    this.camAnim = {
+      startPos: this.camera.position.clone(),
+      endPos: new THREE.Vector3(...preset.pos),
+      startTarget: this.controls.target.clone(),
+      endTarget: new THREE.Vector3(...preset.target),
+      t: 0,
+      duration: 0.55,
+    };
+  }
+
+  setSpeaking(speaking, isReadingBook = false) {
+    this.isSpeaking = speaking;
+    this.isReadingBook = speaking && isReadingBook;
+  }
+
+  setListening(listening) {
+    this.isListening = listening;
+    if (listening) {
+      this.setEmotion('surprised', 0.22);
+    }
+  }
+
+  setThinking(thinking) {
+    this.isThinking = thinking;
+  }
+
+  setAudioLevel(level) {
+    this.audioLevel = THREE.MathUtils.clamp(level, 0, 1);
+  }
+
+  setCurrentWord(word) {
+    this.currentWord = word || '';
+  }
+
+  setEmotion(emotion, intensity = 0.55) {
+    if (!EMOTION_NAMES.includes(emotion)) {
+      this.targetEmotion = 'relaxed';
+      this.emotionIntensity = 0.2;
+      return;
+    }
+    this.targetEmotion = emotion;
+    this.emotionIntensity = THREE.MathUtils.clamp(intensity, 0, 0.85);
+  }
+
+  _wordToVowelWeights(word) {
+    const w = (word || '').toLowerCase();
+    const out = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    if (!w) {
+      out.aa = 0.6;
+      return out;
+    }
+    // French vowel analysis for natural anime mouth shapes
+    if (/ou|u|û|ù/.test(w)) out.ou += 0.75;
+    if (/o|ô|au|eau/.test(w)) out.oh += 0.75;
+    if (/a|à|â/.test(w)) out.aa += 0.85;
+    if (/i|î|ï|y|é/.test(w)) out.ih += 0.65;
+    if (/e|è|ê|ai|ei/.test(w)) out.ee += 0.65;
+
+    const sum = out.aa + out.ih + out.ou + out.ee + out.oh;
+    if (sum < 0.05) {
+      out.aa = 0.55;
+      out.ee = 0.35;
+    } else {
+      // Normalize slightly while emphasizing dominant vowel
+      const max = Math.max(out.aa, out.ih, out.ou, out.ee, out.oh, 1);
+      for (const k of PHONEME_VOWELS) out[k] /= max;
+    }
+    return out;
+  }
+
+  _applyPose(t, dt) {
+    if (!this.vrm || !this.vrm.humanoid) return;
+    const h = this.vrm.humanoid;
+    const bone = (name) => h.getNormalizedBoneNode(name);
+
+    // Subtle breathing cycle
+    const breath = Math.sin(t * 1.85);
+    const sway = Math.sin(t * 0.72);
+    const speakPulse = this.isSpeaking ? Math.sin(t * 4.2) * (0.25 + this.audioLevel * 0.75) : 0;
+
+    // Spine & chest breathing + gentle natural posture shift
+    const spine = bone('spine');
+    if (spine) {
+      spine.rotation.x = 0.02 + breath * 0.012 + (this.isReadingBook ? 0.035 : 0);
+      spine.rotation.z = sway * 0.018;
+      spine.rotation.y = Math.sin(t * 0.45) * 0.025;
+    }
+    const chest = bone('chest') || bone('upperChest');
+    if (chest) {
+      chest.rotation.x = breath * 0.016;
+      chest.rotation.z = sway * 0.012;
+    }
+
+    // Head animation: warm, curious, expressive!
+    const head = bone('head');
+    const neck = bone('neck');
+    if (head) {
+      let targetHeadX = breath * 0.018;
+      let targetHeadY = Math.sin(t * 0.55) * 0.05 + this.pointerNDC.x * 0.09;
+      let targetHeadZ = Math.sin(t * 0.68) * 0.038;
+
+      if (this.isThinking) {
+        targetHeadZ = 0.14;
+        targetHeadY = 0.12;
+        targetHeadX = -0.06;
+      } else if (this.isListening) {
+        targetHeadZ = -0.08 + Math.sin(t * 2.1) * 0.02;
+        targetHeadX = 0.05;
+        targetHeadY = 0.03;
+      } else if (this.isReadingBook) {
+        // Glances gently toward book and nods expressively on words
+        targetHeadX = 0.09 + speakPulse * 0.045;
+        targetHeadY = Math.sin(t * 0.85) * 0.065;
+        targetHeadZ = Math.sin(t * 1.1) * 0.045;
+      } else if (this.isSpeaking) {
+        // Talking directly to user (Q&A / Summary)
+        targetHeadX = -0.01 + speakPulse * 0.055;
+        targetHeadY = Math.sin(t * 1.2) * 0.075 + this.pointerNDC.x * 0.06;
+        targetHeadZ = Math.sin(t * 0.95) * 0.06;
+      }
+
+      const k = Math.min(1, dt * 6);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, targetHeadX, k);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, targetHeadY, k);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, targetHeadZ, k);
+    }
+    if (neck) {
+      neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, this.isReadingBook ? 0.04 : 0, Math.min(1, dt * 5));
+    }
+
+    // Shoulders & Arms — natural cute arms-down posture for BOTH VRM 1.0 (Hana) and VRM 0.x (Shino / Yui)!
+    // In @pixiv/three-vrm v3:
+    //  - VRM 1.0 normalized rig: leftUpperArm.rotation.z = -1.16 lowers left arm, rightUpperArm.rotation.z = +1.16 lowers right arm.
+    //  - VRM 0.x normalized rig (rotated 180 deg by rotateVRM0): opposite Z sign (+1.16 lowers left arm, -1.16 lowers right arm)!
+    const isVrm0 = this.vrm.meta?.metaVersion === '0';
+    const armSign = isVrm0 ? -1 : 1;
+
+    const leftShoulder = bone('leftShoulder');
+    const rightShoulder = bone('rightShoulder');
+    if (leftShoulder) leftShoulder.rotation.z = armSign * (-0.06 - breath * 0.012);
+    if (rightShoulder) rightShoulder.rotation.z = armSign * (0.06 + breath * 0.012);
+
+    const lUpper = bone('leftUpperArm');
+    const rUpper = bone('rightUpperArm');
+    const lLower = bone('leftLowerArm');
+    const rLower = bone('rightLowerArm');
+    const lHand = bone('leftHand');
+    const rHand = bone('rightHand');
+
+    // Subtle expressive hand/arm gestures when speaking
+    const gesture = this.isSpeaking ? Math.sin(t * 2.4) * 0.08 * (0.4 + this.audioLevel) : 0;
+    const gesture2 = this.isSpeaking ? Math.cos(t * 1.9) * 0.06 * (0.4 + this.audioLevel) : 0;
+
+    if (lUpper) {
+      lUpper.rotation.z = THREE.MathUtils.lerp(lUpper.rotation.z, armSign * (-1.16 + breath * 0.018 + gesture * 0.5), Math.min(1, dt * 6));
+      lUpper.rotation.x = THREE.MathUtils.lerp(lUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.14 + gesture : 0)), Math.min(1, dt * 5));
+      lUpper.rotation.y = THREE.MathUtils.lerp(lUpper.rotation.y, -0.12, Math.min(1, dt * 5));
+    }
+    if (rUpper) {
+      rUpper.rotation.z = THREE.MathUtils.lerp(rUpper.rotation.z, armSign * (1.16 - breath * 0.018 - gesture2 * 0.5), Math.min(1, dt * 6));
+      rUpper.rotation.x = THREE.MathUtils.lerp(rUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.12 - gesture2 : 0)), Math.min(1, dt * 5));
+      rUpper.rotation.y = THREE.MathUtils.lerp(rUpper.rotation.y, 0.12, Math.min(1, dt * 5));
+    }
+    if (lLower) {
+      lLower.rotation.y = THREE.MathUtils.lerp(lLower.rotation.y, this.isSpeaking ? -0.36 - Math.abs(gesture) * 1.0 : -0.22, Math.min(1, dt * 6));
+      lLower.rotation.z = THREE.MathUtils.lerp(lLower.rotation.z, armSign * -0.10, Math.min(1, dt * 6));
+    }
+    if (rLower) {
+      rLower.rotation.y = THREE.MathUtils.lerp(rLower.rotation.y, this.isSpeaking ? 0.36 + Math.abs(gesture2) * 1.0 : 0.22, Math.min(1, dt * 6));
+      rLower.rotation.z = THREE.MathUtils.lerp(rLower.rotation.z, armSign * 0.10, Math.min(1, dt * 6));
+    }
+    if (lHand) {
+      lHand.rotation.z = armSign * (-0.05 + gesture * 0.35);
+    }
+    if (rHand) {
+      rHand.rotation.z = armSign * (0.05 - gesture2 * 0.35);
+    }
+
+    // Subtle eye LookAt target movement
+    const targetX = this.pointerNDC.x * 0.45 + (this.isThinking ? 0.65 : 0);
+    const targetY = 1.38 + this.pointerNDC.y * 0.22 + (this.isReadingBook ? -0.28 : 0.02) + (this.isThinking ? 0.2 : 0);
+    this.lookAtTarget.position.x = THREE.MathUtils.lerp(this.lookAtTarget.position.x, targetX, Math.min(1, dt * 4));
+    this.lookAtTarget.position.y = THREE.MathUtils.lerp(this.lookAtTarget.position.y, targetY, Math.min(1, dt * 4));
+  }
+
+  _updateExpressions(t, dt) {
+    const em = this.vrm?.expressionManager;
+    if (!em) return;
+
+    // 1. Natural blinking (with occasional cute double-blink)
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0 && this.blinkPhase === 0) {
+      this.blinkPhase = 0.001;
+    }
+    let blinkVal = 0;
+    if (this.blinkPhase > 0) {
+      this.blinkPhase += dt * 7.8; // ~0.25s full blink
+      if (this.blinkPhase >= Math.PI) {
+        this.blinkPhase = 0;
+        if (!this.doubleBlinkQueued && Math.random() < 0.22) {
+          this.doubleBlinkQueued = true;
+          this.blinkTimer = 0.12;
+        } else {
+          this.doubleBlinkQueued = false;
+          this.blinkTimer = 2.2 + Math.random() * 3.4;
+        }
+      } else {
+        blinkVal = Math.sin(this.blinkPhase);
+      }
+    }
+    // Don't double-close eyes when strongly happy (happy already squints eyes gently)
+    const happyWeight = this.currentEmotions.happy || 0;
+    const effectiveBlink = Math.max(0, blinkVal * (1 - happyWeight * 0.65));
+    try { em.setValue('blink', effectiveBlink); } catch {}
+
+    // 2. Smooth emotional blending
+    const emoSpeed = Math.min(1, dt * 4.5);
+    for (const name of EMOTION_NAMES) {
+      const target = name === this.targetEmotion ? this.emotionIntensity : 0;
+      this.currentEmotions[name] = THREE.MathUtils.lerp(this.currentEmotions[name] || 0, target, emoSpeed);
+      try { em.setValue(name, this.currentEmotions[name]); } catch {}
+    }
+
+    // 3. Phoneme + Audio-envelope Real-Time Lip Sync
+    const lipSpeed = Math.min(1, dt * 22);
+    if (this.isSpeaking) {
+      // Combine live audio RMS energy with subtle natural syllable modulation
+      const synthRipple = 0.55 + 0.45 * Math.sin(t * 17.5 + Math.cos(t * 7.3));
+      const openness = this.audioLevel > 0.02
+        ? THREE.MathUtils.clamp(this.audioLevel * 1.35, 0.08, 0.92)
+        : THREE.MathUtils.clamp(synthRipple * 0.62, 0.05, 0.72);
+      const vowels = this._wordToVowelWeights(this.currentWord);
+      for (const v of PHONEME_VOWELS) {
+        const target = vowels[v] * openness;
+        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, target, lipSpeed);
+        try { em.setValue(v, this.currentMouth[v]); } catch {}
+      }
+    } else {
+      for (const v of PHONEME_VOWELS) {
+        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, 0, Math.min(1, dt * 14));
+        try { em.setValue(v, this.currentMouth[v]); } catch {}
+      }
+    }
+  }
+
+  _updateParticles(t, dt) {
+    if (!this.particles) return;
+    const pos = this.particles.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let y = pos.getY(i) - this._particleSpeeds[i] * dt * 0.45;
+      let x = pos.getX(i) + Math.sin(t * 0.8 + i) * dt * 0.04;
+      if (y < 0.1) {
+        y = 2.4;
+        x = (Math.random() - 0.5) * 3.4;
+      }
+      pos.setX(i, x);
+      pos.setY(i, y);
+    }
+    pos.needsUpdate = true;
+  }
+
+  _animate() {
+    this._raf = requestAnimationFrame(() => this._animate());
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.elapsed += dt;
+
+    // Camera preset smooth transition
+    if (this.camAnim) {
+      this.camAnim.t += dt / this.camAnim.duration;
+      const p = Math.min(1, this.camAnim.t);
+      const ease = 1 - Math.pow(1 - p, 3);
+      this.camera.position.lerpVectors(this.camAnim.startPos, this.camAnim.endPos, ease);
+      this.controls.target.lerpVectors(this.camAnim.startTarget, this.camAnim.endTarget, ease);
+      if (p >= 1) this.camAnim = null;
+    }
+
+    this.controls.update();
+
+    if (this.vrm) {
+      this._applyPose(this.elapsed, dt);
+      this._updateExpressions(this.elapsed, dt);
+      this.vrm.update(dt);
+    }
+
+    this._updateParticles(this.elapsed, dt);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    if (this._raf) cancelAnimationFrame(this._raf);
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('pointermove', this._onPointerMove);
+    this._resizeObserver?.disconnect();
+    this.controls?.dispose();
+    this.renderer?.dispose();
+  }
+}

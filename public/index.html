@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hana · Lectrice Anime 3D — Le Dieu du carnage (Yasmina Reza)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D64D6B'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Compagne anime 3D interactive qui lit Le Dieu du carnage de Yasmina Reza et tes livres PDF avec une voix naturelle, sous-titres synchronisés, résumés d'examen et discussion vocale." />
+  <link rel="stylesheet" href="/css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js",
+        "three/addons/": "/vendor/three/addons/",
+        "@pixiv/three-vrm": "/vendor/three-vrm/three-vrm.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">花</div>
+      <div class="brand-text">
+        <h1 class="brand-title" style="margin:0;">Hana · Lectrice Anime 3D</h1>
+        <div class="brand-sub" id="active-book-subtitle">Le Dieu du carnage · Yasmina Reza</div>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <select id="book-select" class="book-picker" aria-label="Choisir un livre">
+        <option value="le-dieu-du-carnage">Le Dieu du carnage — Yasmina Reza</option>
+      </select>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btn-quick-upload" class="btn-pill" title="Importer un autre livre PDF">📄 + PDF</button>
+      <button id="btn-theme-toggle" class="btn-pill" title="Mode Jour / Soirée">🌙 Soirée</button>
+      <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">✨ Résumé vocal</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- LEFT: 3D ANIME STAGE + SUBTITLES + PLAYBACK DOCK -->
+    <section class="stage-column" aria-label="Personnage Anime 3D">
+      <div class="stage-viewport" id="stage-viewport">
+        <canvas id="vrm-canvas"></canvas>
+
+        <div class="vrm-loader" id="vrm-loader">
+          <div class="spinner"></div>
+          <div id="vrm-loader-text" style="font-weight:600;font-size:13px;">Préparation d'Hana en 3D…</div>
+        </div>
+
+        <div class="stage-hud-top">
+          <div class="hud-group" role="group" aria-label="Choisir le personnage 3D">
+            <button class="hud-chip active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana" id="char-hana">Hana</button>
+            <button class="hud-chip" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino" id="char-shino">Shino</button>
+            <button class="hud-chip" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui" id="char-yui">Yui</button>
+            <label class="hud-chip" for="vrm-file-input" title="Importer ton propre fichier .vrm">+ .VRM</label>
+            <input type="file" id="vrm-file-input" accept=".vrm" hidden />
+          </div>
+
+          <div class="hud-group" style="justify-content:flex-end;">
+            <button class="hud-chip" data-cam="portrait" id="cam-portrait">Portrait</button>
+            <button class="hud-chip active" data-cam="bust" id="cam-bust">Buste</button>
+            <button class="hud-chip" data-cam="full" id="cam-full">Corps</button>
+            <span class="status-badge" id="status-badge">
+              <span class="status-dot" id="status-dot"></span>
+              <span id="status-text">Prête à lire</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Cinema Anime Subtitles -->
+        <div class="subtitle-overlay" id="subtitle-overlay">
+          <div class="subtitle-box">
+            <div class="subtitle-meta">
+              <span class="subtitle-speaker" id="subtitle-speaker">HANA · PRÊTE</span>
+              <div class="subtitle-controls">
+                <button class="sub-mini-btn" id="btn-sub-smaller" title="Réduire les sous-titres">A-</button>
+                <button class="sub-mini-btn" id="btn-sub-larger" title="Agrandir les sous-titres">A+</button>
+                <button class="sub-mini-btn" id="btn-sub-hide" title="Masquer les sous-titres">✕</button>
+              </div>
+            </div>
+            <div class="subtitle-text" id="subtitle-text">
+              Coucou ! Clique sur <strong>Lire</strong> ou sur n’importe quelle réplique du livre à droite pour qu’on lise <em>Le Dieu du carnage</em> ensemble ✨
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Playback Transport Controls -->
+      <div class="transport-dock">
+        <div class="progress-row">
+          <span class="phase-label" id="current-phase-label">Page 8 · Présentation des personnages</span>
+          <span id="progress-stats" style="font-variant-numeric:tabular-nums;">0 / 0 · 0%</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <input type="range" id="book-scrubber" class="scrubber" min="0" max="100" value="0" aria-label="Position dans le livre" />
+        </div>
+        <div class="transport-buttons">
+          <div class="transport-main">
+            <button id="btn-prev" class="icon-btn" title="Réplique précédente">⏮</button>
+            <button id="btn-play" class="play-btn" title="Lire / Pause">
+              <span id="play-icon">▶</span>
+              <span id="play-label">Lire le livre</span>
+            </button>
+            <button id="btn-next" class="icon-btn" title="Réplique suivante">⏭</button>
+            <button id="btn-stop" class="icon-btn" title="Arrêter">⏹</button>
+          </div>
+
+          <div class="transport-extras">
+            <button id="btn-speed-cycle" class="btn-pill" title="Changer la vitesse de lecture">1.0×</button>
+            <button id="btn-sub-toggle" class="btn-pill active" title="Afficher/Masquer les sous-titres">CC</button>
+            <button id="btn-open-voice" class="btn-pill" title="Personnaliser la voix">🎚️ Voix</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: INTERACTIVE BOOK + EXAM STUDY STUDIO + CHAT + VOICE/UPLOAD -->
+    <section class="workspace-column" aria-label="Espace Livre et Révisions">
+      <nav class="workspace-tabs" role="tablist">
+        <button class="tab-btn active" role="tab" data-tab="reader" id="tab-reader">📖 Livre en direct</button>
+        <button class="tab-btn" role="tab" data-tab="study" id="tab-study">🎓 Résumé &amp; Examens</button>
+        <button class="tab-btn" role="tab" data-tab="chat" id="tab-chat">💬 Parler à Hana</button>
+        <button class="tab-btn" role="tab" data-tab="studio" id="tab-studio">🎚️ Voix &amp; Livres</button>
+      </nav>
+
+      <!-- TAB 1: LIVE SYNCHRONIZED BOOK -->
+      <div class="tab-panel active" id="panel-reader">
+        <div class="reader-toolbar">
+          <div class="segmented" role="group" aria-label="Mode d'affichage du livre">
+            <button class="seg-btn active" data-view="text" id="view-text">Texte synchronisé</button>
+            <button class="seg-btn" data-view="split" id="view-split">Texte + PDF</button>
+            <button class="seg-btn" data-view="pdf" id="view-pdf">Page PDF réelle</button>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <select id="phase-jump-select" class="phase-select" aria-label="Aller à un moment clé"></select>
+            <input type="search" id="book-search-input" class="search-input" placeholder="Chercher un mot, citation…" aria-label="Rechercher dans le livre" />
+            <button id="btn-autoscroll" class="btn-pill active" title="Suivi automatique de la lecture">📍 Suivre</button>
+          </div>
+        </div>
+
+        <div class="reader-body">
+          <div class="book-scroll" id="book-scroll">
+            <article class="book-sheet" id="book-content">
+              <p style="color:var(--ink-muted);">Chargement du livre…</p>
+            </article>
+          </div>
+
+          <aside class="pdf-pane hidden" id="pdf-pane">
+            <div class="pdf-header">
+              <span id="pdf-page-title">Page originale du livre</span>
+              <div style="display:flex;gap:4px;">
+                <button id="btn-pdf-prev" class="sub-mini-btn" style="background:var(--surface-soft);color:var(--ink);">◀</button>
+                <button id="btn-pdf-next" class="sub-mini-btn" style="background:var(--surface-soft);color:var(--ink);">▶</button>
+              </div>
+            </div>
+            <div class="pdf-canvas-scroll" id="pdf-canvas-scroll">
+              <img id="pdf-page-img" class="pdf-page-img" alt="Page scannée du livre" />
+              <div id="pdf-caption" style="font-size:12px;color:var(--ink-muted);">Synchronisé automatiquement avec la lecture d’Hana</div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- TAB 2: ULTRA-SIMPLE EXAM SUMMARIES & QUIZ -->
+      <div class="tab-panel" id="panel-study">
+        <div class="study-subnav" id="study-subnav">
+          <button class="subpill active" data-section="overview">⚡ Résumé 60s</button>
+          <button class="subpill" data-section="phases">📈 Les 5 Phases</button>
+          <button class="subpill" data-section="characters">🎭 Personnages</button>
+          <button class="subpill" data-section="symbols">🔑 Thèmes &amp; Symboles</button>
+          <button class="subpill" data-section="quotes">💬 Citations d'examen</button>
+          <button class="subpill" data-section="essays">📝 Plans Dissertation</button>
+          <button class="subpill" data-section="quiz">🏆 Quiz Examen</button>
+        </div>
+        <div class="study-scroll" id="study-content"></div>
+      </div>
+
+      <!-- TAB 3: TALK TO HANA (VOICE + TEXT Q&A) -->
+      <div class="tab-panel" id="panel-chat">
+        <div class="chat-wrap">
+          <div class="chat-messages" id="chat-messages"></div>
+          <div class="chat-suggestions" id="chat-suggestions"></div>
+          <form class="chat-composer" id="chat-form">
+            <button type="button" id="btn-mic" class="mic-btn" title="Parler à Hana au micro">🎙️</button>
+            <input type="text" id="chat-input" class="chat-input" placeholder="Pose une question sur le livre, un personnage, un symbole, un plan d’examen…" autocomplete="off" />
+            <button type="submit" id="btn-chat-send" class="btn-pill primary" style="padding:10px 18px;">Envoyer</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- TAB 4: VOICE STUDIO & PDF BOOK LIBRARY -->
+      <div class="tab-panel" id="panel-studio">
+        <div class="studio-scroll">
+          <section class="studio-section">
+            <h3>🎙️ Personnalisation de la voix d’Hana</h3>
+            <p class="muted">Voix neuronales françaises naturelles (zéro voix robotique) avec synchronisation labiale 3D et sous-titres mot à mot.</p>
+
+            <div class="voice-grid" id="voice-grid"></div>
+
+            <div class="sliders-grid">
+              <div class="slider-field">
+                <label for="slider-rate">
+                  <span>Vitesse de lecture</span>
+                  <span id="val-rate">1.00×</span>
+                </label>
+                <input type="range" id="slider-rate" min="0.60" max="1.75" step="0.05" value="1.00" />
+              </div>
+
+              <div class="slider-field">
+                <label for="slider-pitch">
+                  <span>Tonalité anime (Pitch)</span>
+                  <span id="val-pitch">+0 Hz</span>
+                </label>
+                <input type="range" id="slider-pitch" min="-15" max="20" step="1" value="0" />
+              </div>
+
+              <div class="slider-field">
+                <label for="slider-volume">
+                  <span>Volume</span>
+                  <span id="val-volume">95%</span>
+                </label>
+                <input type="range" id="slider-volume" min="0" max="1" step="0.05" value="0.95" />
+              </div>
+            </div>
+
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-cast-mode" />
+                <span>Mode Théâtre 4 acteurs (voix distincte pour Véronique, Michel, Annette, Alain)</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-stage-dir" checked />
+                <span>Lire les didascalies (indications scéniques)</span>
+              </label>
+              <button id="btn-test-voice" class="btn-pill primary" style="margin-left:auto;">🔊 Tester la voix</button>
+            </div>
+          </section>
+
+          <section class="studio-section">
+            <h3>📚 Importer un autre livre PDF</h3>
+            <p class="muted">Ajoute n’importe quel livre ou cours en PDF : Hana extrait le texte (avec OCR français automatique si c’est un scan), crée un résumé simple et peut le lire en 3D !</p>
+
+            <div class="dropzone" id="pdf-dropzone">
+              <input type="file" id="pdf-upload-input" accept=".pdf" hidden />
+              <div style="font-size:26px;margin-bottom:6px;">📖</div>
+              <div style="font-weight:700;margin-bottom:4px;">Glisse un PDF ici ou clique pour choisir un livre</div>
+              <div id="upload-status" style="font-size:12px;color:var(--ink-muted);">Formats acceptés : PDF texte ou PDF scanné (jusqu’à 30 Mo)</div>
+            </div>
+
+            <div class="book-list" id="book-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
