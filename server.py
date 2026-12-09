@@ -1,7 +1,9 @@
 import os
 import re
+import io
 import json
 import time
+import wave
 import hashlib
 import asyncio
 import tempfile
@@ -15,6 +17,15 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Query
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+try:
+    import numpy as np
+    import miniaudio
+    import parselmouth
+    from parselmouth.praat import call as praat_call
+    HAS_ANIME_DSP = True
+except Exception:
+    HAS_ANIME_DSP = False
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
@@ -30,10 +41,10 @@ for d in (PDF_DIR, BOOKS_DIR, TTS_CACHE_DIR, PAGE_CACHE_DIR):
 app = FastAPI(title="Hana · Lectrice Anime 3D")
 
 ALLOWED_VOICES = {
-    "fr-FR-EloiseNeural",
     "fr-BE-CharlineNeural",
     "fr-CH-ArianeNeural",
     "fr-CA-SylvieNeural",
+    "fr-FR-EloiseNeural",
     "fr-FR-YvetteNeural",
     "fr-FR-VivienneMultilingualNeural",
     "fr-FR-DeniseNeural",
@@ -60,18 +71,22 @@ def load_book(book_id: str) -> dict:
     return data
 
 
-# ===== TTS Endpoint (Edge Neural TTS + WordBoundary + Disk Cache + Retries) =====
+# ===== TTS Endpoint (Edge Neural TTS + Real Praat Vocal-Tract Anime Voice DSP + Cache) =====
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "fr-FR-EloiseNeural"
-    rate: str = "+4%"
+    voice: str = "fr-BE-CharlineNeural"
+    rate: str = "+5%"
     pitch: str = "+0Hz"
+    anime_fx: bool = True
+    formant_ratio: float = 1.16
+    pitch_median: float = 300.0
+    pitch_range: float = 1.38
 
 
 def sanitize_rate(rate: str) -> str:
     m = re.match(r"^([+-]?\d{1,2})%$", (rate or "").strip())
     if not m:
-        return "+0%"
+        return "+4%"
     v = max(-45, min(80, int(m.group(1))))
     return f"{'+' if v >= 0 else ''}{v}%"
 
@@ -84,8 +99,50 @@ def sanitize_pitch(pitch: str) -> str:
     return f"{'+' if v >= 0 else ''}{v}Hz"
 
 
+def transform_to_anime_wav(mp3_bytes: bytes, formant_ratio: float, pitch_median: float, pitch_range: float) -> bytes:
+    """Pure-Python zero-ffmpeg vocal-tract formant + pitch-range anime voice transformation."""
+    sr = 24000
+    decoded = miniaudio.decode(
+        mp3_bytes,
+        output_format=miniaudio.SampleFormat.FLOAT32,
+        nchannels=1,
+        sample_rate=sr,
+    )
+    samples = np.frombuffer(decoded.samples, dtype=np.float32).astype(np.float64)
+    if samples.size < 400:
+        raise ValueError("Audio trop court")
+
+    snd = parselmouth.Sound(samples, sampling_frequency=float(sr))
+    f_ratio = max(0.85, min(1.32, float(formant_ratio)))
+    p_med = max(140.0, min(380.0, float(pitch_median)))
+    p_rng = max(0.85, min(1.75, float(pitch_range)))
+
+    # Praat Change gender preserves exact duration (1.0) so WordBoundary karaoke stays 100% synced!
+    anime_snd = praat_call(snd, "Change gender", 75.0, 620.0, f_ratio, p_med, p_rng, 1.0)
+    arr = anime_snd.values[0]
+
+    # Gentle soft normalization + fade in/out to prevent clicks
+    peak = float(np.max(np.abs(arr))) if arr.size else 1.0
+    if peak > 1e-6:
+        arr = arr / peak * 0.90
+    fade = min(240, arr.size // 4)
+    if fade > 0:
+        ramp = np.linspace(0.0, 1.0, fade)
+        arr[:fade] *= ramp
+        arr[-fade:] *= ramp[::-1]
+
+    pcm16 = np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm16.tobytes())
+    return buf.getvalue()
+
+
 async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
-    voices_to_try = [voice, voice, "fr-FR-EloiseNeural", "fr-BE-CharlineNeural"]
+    voices_to_try = [voice, voice, "fr-BE-CharlineNeural", "fr-CH-ArianeNeural"]
     last_err = None
     for idx, v in enumerate(voices_to_try):
         try:
@@ -125,40 +182,63 @@ async def api_tts(req: TTSRequest):
     if len(text) > 2200:
         text = text[:2200]
 
-    voice = req.voice if req.voice in ALLOWED_VOICES else "fr-FR-EloiseNeural"
-    # Smart French pronunciation guard: for very short 1-3 word lines, route en-US multilingual through native fr-FR-EloiseNeural
-    # so short French interjections like "Armé ?" or "Coucou !" never get an English accent!
+    voice = req.voice if req.voice in ALLOWED_VOICES else "fr-BE-CharlineNeural"
     if voice.startswith("en-US-") and len(text.split()) <= 4:
-        voice = "fr-FR-EloiseNeural"
+        voice = "fr-BE-CharlineNeural"
 
     rate = sanitize_rate(req.rate)
-    pitch = sanitize_pitch(req.pitch)
+    # When Anime DSP is active, keep Edge-TTS pitch at +0Hz so Edge never adds robotic metallic pitch-shift artifacts!
+    use_anime_dsp = bool(req.anime_fx and HAS_ANIME_DSP)
+    edge_pitch = "+0Hz" if use_anime_dsp else sanitize_pitch(req.pitch)
 
-    key = hashlib.sha256(f"{voice}|{rate}|{pitch}|{text}".encode("utf-8")).hexdigest()[:24]
-    mp3_path = TTS_CACHE_DIR / f"{key}.mp3"
+    f_ratio = round(max(0.85, min(1.32, req.formant_ratio)), 3)
+    p_med = round(max(140.0, min(380.0, req.pitch_median)), 1)
+    p_rng = round(max(0.85, min(1.75, req.pitch_range)), 2)
+
+    cache_sig = (
+        f"v2|{voice}|{rate}|{edge_pitch}|{use_anime_dsp}|{f_ratio}|{p_med}|{p_rng}|{text}"
+        if use_anime_dsp
+        else f"v2|{voice}|{rate}|{edge_pitch}|raw|{text}"
+    )
+    key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
+    ext = "wav" if use_anime_dsp else "mp3"
+    audio_path = TTS_CACHE_DIR / f"{key}.{ext}"
     meta_path = TTS_CACHE_DIR / f"{key}.json"
 
-    if mp3_path.exists() and meta_path.exists():
+    if audio_path.exists() and meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         return {
-            "audio_url": f"/cache/tts/{key}.mp3",
+            "audio_url": f"/cache/tts/{key}.{ext}",
             "words": meta.get("words", []),
             "duration": meta.get("duration", 0),
+            "anime_dsp": use_anime_dsp,
             "cached": True,
         }
 
     try:
-        audio_bytes, words, duration = await synthesize_with_retry(text, voice, rate, pitch)
+        mp3_bytes, words, duration = await synthesize_with_retry(text, voice, rate, edge_pitch)
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
 
-    mp3_path.write_bytes(audio_bytes)
+    out_bytes = mp3_bytes
+    if use_anime_dsp:
+        try:
+            out_bytes = await asyncio.to_thread(transform_to_anime_wav, mp3_bytes, f_ratio, p_med, p_rng)
+        except Exception:
+            # Graceful fallback to clean MP3 if audio clip is ultra-short
+            ext = "mp3"
+            audio_path = TTS_CACHE_DIR / f"{key}.mp3"
+            out_bytes = mp3_bytes
+            use_anime_dsp = False
+
+    audio_path.write_bytes(out_bytes)
     meta_path.write_text(json.dumps({"words": words, "duration": duration}, ensure_ascii=False), encoding="utf-8")
 
     return {
-        "audio_url": f"/cache/tts/{key}.mp3",
+        "audio_url": f"/cache/tts/{key}.{ext}",
         "words": words,
         "duration": duration,
+        "anime_dsp": use_anime_dsp,
         "cached": False,
     }
 

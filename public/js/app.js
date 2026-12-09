@@ -1296,7 +1296,7 @@ function bindUI() {
   $('slider-pitch').addEventListener('input', (e) => {
     const val = parseInt(e.target.value, 10);
     tts.updateSettings({ pitchOffset: val });
-    $('val-pitch').textContent = `${val >= 0 ? '+' : ''}${val} Hz`;
+    $('val-pitch').textContent = val === 0 ? 'Normal' : (val > 0 ? `+${val} Kawaii` : `${val} Doux`);
   });
   $('slider-volume').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
