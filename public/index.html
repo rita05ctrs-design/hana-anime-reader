@@ -215,8 +215,8 @@
       <div class="tab-panel" id="panel-studio">
         <div class="studio-scroll">
           <section class="studio-section">
-            <h3>🎙️ Studio Voix Anime VF (Moteur Vocal Praat Formant + Intonation)</h3>
-            <p class="muted">Transformation acoustique réelle du timbre vocal (formants + amplitude mélodique) pour obtenir une vraie voix d’héroïne d’anime vivante, douce et sans effet robotique.</p>
+            <h3>🎙️ Voix Ultra-Fluides Gen-3 HD (Zéro Effet Robotique)</h3>
+            <p class="muted">Par défaut : <strong>Ava Gen-3 HD</strong> pure (sans filtre robotique) pour une fluidité, une respiration et une expressivité humaines. Tu peux aussi choisir une touche anime douce ou brancher ElevenLabs / OpenAI juste en dessous.</p>
 
             <div class="voice-grid" id="voice-grid"></div>
 
@@ -231,10 +231,10 @@
 
               <div class="slider-field">
                 <label for="slider-pitch">
-                  <span>Timbre Anime (Doux ↔ Kawaii)</span>
-                  <span id="val-pitch">0</span>
+                  <span>Touche Anime (0 = 100 % Pure)</span>
+                  <span id="val-pitch">Normal</span>
                 </label>
-                <input type="range" id="slider-pitch" min="-8" max="8" step="1" value="0" />
+                <input type="range" id="slider-pitch" min="-4" max="6" step="1" value="0" />
               </div>
 
               <div class="slider-field">
@@ -249,11 +249,11 @@
             <div class="toggle-row">
               <label class="toggle-label">
                 <input type="checkbox" id="chk-prosody" checked />
-                <span>Intonation animée dynamique (! / ?)</span>
+                <span>Rythme expressif (! / ?)</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-warmth" checked />
-                <span>Chaleur Studio Anime (EQ anti-robot)</span>
+                <span>Chaleur Studio EQ</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-cast-mode" />
@@ -265,6 +265,32 @@
               </label>
               <button id="btn-test-voice" class="btn-pill primary" style="margin-left:auto;">🔊 Tester la voix</button>
             </div>
+
+            <details style="margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--surface-soft);border:1px solid var(--border);">
+              <summary style="cursor:pointer;font-weight:800;font-size:13px;color:var(--accent);">🌟 Mode Doublage Studio Ultra-Anime (Optionnel : ElevenLabs gratuit / OpenAI)</summary>
+              <p style="font-size:12px;color:var(--ink-muted);margin:8px 0 12px;">Si tu veux une vraie comédienne d’anime niveau Netflix/Crunchyroll, crée une clé gratuite sur <strong>elevenlabs.io</strong> (10 000 caractères/mois offerts) ou utilise une clé OpenAI (<code>gpt-4o-mini-tts</code>). La clé reste enregistrée uniquement dans ton navigateur.</p>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;align-items:end;">
+                <div>
+                  <label for="pro-provider" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Moteur</label>
+                  <select id="pro-provider" class="phase-select" style="width:100%;max-width:none;">
+                    <option value="edge">Gratuit intégré (Ava / Emma Gen-3 HD)</option>
+                    <option value="elevenlabs">ElevenLabs (Flash v2.5 · Ultra-Humain)</option>
+                    <option value="openai">OpenAI (gpt-4o-mini-tts · Acting Anime VF)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="pro-apikey" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Clé API (locale)</label>
+                  <input type="password" id="pro-apikey" class="search-input" style="width:100%;" placeholder="sk_... ou xi-api-key..." />
+                </div>
+                <div>
+                  <label for="pro-voiceid" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Voice ID (optionnel)</label>
+                  <input type="text" id="pro-voiceid" class="search-input" style="width:100%;" placeholder="ex: EXAVITQu4vr4xnSDxMaL ou coral" />
+                </div>
+                <div>
+                  <button type="button" id="btn-save-pro-voice" class="btn-pill primary" style="width:100%;justify-content:center;">Activer</button>
+                </div>
+              </div>
+            </details>
           </section>
 
           <section class="studio-section">

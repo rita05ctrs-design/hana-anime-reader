@@ -1318,11 +1318,29 @@ function bindUI() {
   });
   $('btn-test-voice').addEventListener('click', () => {
     speakStandalone(
-      `Coucou ! Je suis ${state.charName} ! Oh, tu trouves que ma nouvelle voix est plus douce et plus vivante ? On continue Le Dieu du carnage ensemble quand tu veux !`,
+      `Coucou, je suis ${state.charName} ! Écoute cette nouvelle voix ultra fluide et naturelle : tu vas adorer découvrir Le Dieu du carnage avec moi !`,
       `${state.charName} · Test vocal`,
       'happy'
     );
   });
+
+  // Optional Studio Pro Voice (ElevenLabs / OpenAI)
+  if ($('pro-provider')) {
+    $('pro-provider').value = tts.settings.provider || 'edge';
+    $('pro-apikey').value = tts.settings.apiKey || '';
+    $('pro-voiceid').value = tts.settings.customVoiceId || '';
+    $('btn-save-pro-voice').addEventListener('click', () => {
+      const provider = $('pro-provider').value;
+      const apiKey = $('pro-apikey').value.trim();
+      const customVoiceId = $('pro-voiceid').value.trim();
+      if (provider !== 'edge' && !apiKey) {
+        showToast('Entre ta clé API ou repasse sur « Gratuit intégré ».', 3200);
+        return;
+      }
+      tts.updateSettings({ provider, apiKey, customVoiceId });
+      showToast(provider === 'edge' ? 'Moteur gratuit Gen-3 HD activé !' : `Mode Studio ${provider} activé !`);
+    });
+  }
 
   // PDF Upload dropzone
   const dz = $('pdf-dropzone');

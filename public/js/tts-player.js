@@ -1,81 +1,81 @@
 export const VOICE_PRESETS = [
   {
-    id: 'hana-heroine',
-    label: 'Hana · Héroïne Anime VF',
-    voice: 'fr-BE-CharlineNeural',
-    animeFx: true,
-    formantRatio: 1.17,
-    pitchMedian: 302,
-    pitchRange: 1.38,
-    baseRateBoost: 5,
-    badge: 'Anime VF ✨',
-    desc: 'Vraie voix d’héroïne d’anime (façon Spy x Family / Your Name VF) — vive, mignonne et super expressive',
-  },
-  {
-    id: 'yui-genki',
-    label: 'Yui · Kawaii Genki',
-    voice: 'fr-BE-CharlineNeural',
-    animeFx: true,
-    formantRatio: 1.22,
-    pitchMedian: 326,
-    pitchRange: 1.46,
-    baseRateBoost: 7,
-    badge: 'Kawaii 🌸',
-    desc: 'Timbre ultra-mignon, pétillant et plein d’énergie façon personnage kawaii d’anime',
-  },
-  {
-    id: 'shino-shojo',
-    label: 'Shino · Douce Shōjo',
-    voice: 'fr-CH-ArianeNeural',
-    animeFx: true,
-    formantRatio: 1.16,
-    pitchMedian: 294,
-    pitchRange: 1.40,
+    id: 'hana-ava-pure',
+    label: 'Hana · Ultra-Fluide HD (Ava Gen-3)',
+    voice: 'en-US-AvaMultilingualNeural',
+    animeFx: false,
+    formantRatio: 1.0,
+    pitchMedian: 225,
+    pitchRange: 1.0,
     baseRateBoost: 4,
-    badge: 'Shōjo 💫',
-    desc: 'Voix douce, lumineuse et émotive façon Kyoto Animation, parfaite pour les longues lectures',
+    badge: 'La + Fluide ✨',
+    desc: 'Voix neuronale Gen-3 HD 100 % pure sans aucun filtre : respiration humaine, souriante, ultra-fluide et expressive',
   },
   {
-    id: 'mika-senpai',
-    label: 'Mika · Senpai Élégante',
-    voice: 'fr-CH-ArianeNeural',
+    id: 'hana-ava-anime',
+    label: 'Hana · Anime Douce HD',
+    voice: 'en-US-AvaMultilingualNeural',
     animeFx: true,
-    formantRatio: 1.09,
-    pitchMedian: 262,
-    pitchRange: 1.28,
-    baseRateBoost: 3,
-    badge: 'Senpai',
-    desc: 'Voix d’anime plus posée et chaleureuse, style présidente de club / grande sœur bienveillante',
-  },
-  {
-    id: 'sora-spontanee',
-    label: 'Sora · Anime Spontanée',
-    voice: 'fr-CA-SylvieNeural',
-    animeFx: true,
-    formantRatio: 1.15,
-    pitchMedian: 296,
-    pitchRange: 1.36,
+    formantRatio: 1.06,
+    pitchMedian: 252,
+    pitchRange: 1.13,
     baseRateBoost: 5,
-    badge: 'Dynamique',
-    desc: 'Voix enjouée et attachante avec beaucoup de rythme dans les dialogues',
+    badge: 'Anime Doux 🌸',
+    desc: 'Même fluidité humaine d’Ava HD avec une touche anime douce et lumineuse (zéro effet robotique)',
   },
   {
-    id: 'claire-naturelle',
-    label: 'Claire · Naturelle Sans Effet',
+    id: 'emma-pure',
+    label: 'Emma · Pétillante & Naturelle HD',
+    voice: 'en-US-EmmaMultilingualNeural',
+    animeFx: false,
+    formantRatio: 1.0,
+    pitchMedian: 225,
+    pitchRange: 1.0,
+    baseRateBoost: 4,
+    badge: 'HD Gen-3 💫',
+    desc: 'Voix Gen-3 HD enjouée, claire et très vivante — zéro filtre, zéro grain métallique',
+  },
+  {
+    id: 'emma-anime',
+    label: 'Emma · Héroïne Anime HD',
+    voice: 'en-US-EmmaMultilingualNeural',
+    animeFx: true,
+    formantRatio: 1.06,
+    pitchMedian: 256,
+    pitchRange: 1.14,
+    baseRateBoost: 5,
+    badge: 'Enjouée',
+    desc: 'Intonation enthousiaste d’Emma HD légèrement rehaussée façon héroïne d’anime',
+  },
+  {
+    id: 'yui-kawaii-hd',
+    label: 'Yui · Kawaii Lumineuse HD',
+    voice: 'en-US-AvaMultilingualNeural',
+    animeFx: true,
+    formantRatio: 1.10,
+    pitchMedian: 270,
+    pitchRange: 1.20,
+    baseRateBoost: 6,
+    badge: 'Kawaii',
+    desc: 'Timbre plus jeune et kawaii basé sur l’acting naturel d’Ava Gen-3 HD',
+  },
+  {
+    id: 'shino-fr-pure',
+    label: 'Shino · 100 % Française Pure',
     voice: 'fr-BE-CharlineNeural',
     animeFx: false,
     formantRatio: 1.0,
-    pitchMedian: 220,
+    pitchMedian: 215,
     pitchRange: 1.0,
-    baseRateBoost: 3,
-    badge: 'Classique',
-    desc: 'Voix française studio 100 % naturelle sans transformation anime',
+    baseRateBoost: 4,
+    badge: 'Native FR',
+    desc: 'Voix française native pure et douce, sans aucune transformation',
   },
 ];
 
 const CAST_VOICE_MAP = {
-  'VÉRONIQUE': { voice: 'fr-CH-ArianeNeural', animeFx: true, formantRatio: 1.07, pitchMedian: 255, pitchRange: 1.26 },
-  'ANNETTE':   { voice: 'fr-BE-CharlineNeural', animeFx: true, formantRatio: 1.14, pitchMedian: 288, pitchRange: 1.34 },
+  'VÉRONIQUE': { voice: 'en-US-EmmaMultilingualNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 225, pitchRange: 1.0 },
+  'ANNETTE':   { voice: 'en-US-AvaMultilingualNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 225, pitchRange: 1.0 },
   'MICHEL':    { voice: 'fr-FR-YvesNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 140, pitchRange: 1.0 },
   'ALAIN':     { voice: 'fr-BE-GerardNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 135, pitchRange: 1.0 },
 };
@@ -89,14 +89,17 @@ export class NeuralTTSPlayer {
     this.onError = opts.onError || (() => {});
 
     this.settings = {
-      presetId: 'hana-heroine',
-      rate: 1.0,            // 0.65 .. 1.65
-      pitchOffset: 0,       // -8 .. +10 -> smoothly shifts anime formant & pitch median!
+      presetId: 'hana-ava-pure',
+      rate: 1.0,
+      pitchOffset: 0,
       volume: 0.95,
       castMode: false,
       readStageDirections: true,
-      dynamicProsody: true, // Expands anime intonation range on ! and ?
-      studioWarmth: true,   // Warm anime studio EQ chain
+      dynamicProsody: true,
+      studioWarmth: true,
+      provider: localStorage.getItem('hana_tts_provider') || 'edge',
+      apiKey: localStorage.getItem('hana_tts_apikey') || '',
+      customVoiceId: localStorage.getItem('hana_tts_voiceid') || '',
     };
 
     this.audio = new Audio();
@@ -144,6 +147,9 @@ export class NeuralTTSPlayer {
 
   updateSettings(partial) {
     Object.assign(this.settings, partial);
+    if (partial.provider !== undefined) localStorage.setItem('hana_tts_provider', this.settings.provider);
+    if (partial.apiKey !== undefined) localStorage.setItem('hana_tts_apikey', this.settings.apiKey);
+    if (partial.customVoiceId !== undefined) localStorage.setItem('hana_tts_voiceid', this.settings.customVoiceId);
     this.audio.volume = this.settings.volume;
     this._applyStudioEQ();
   }
@@ -151,9 +157,9 @@ export class NeuralTTSPlayer {
   _applyStudioEQ() {
     if (!this.eqLow || !this.eqMid || !this.eqHigh) return;
     if (this.settings.studioWarmth) {
-      this.eqLow.gain.value = 1.6;
-      this.eqMid.gain.value = 2.0;
-      this.eqHigh.gain.value = -2.4;
+      this.eqLow.gain.value = 1.5;
+      this.eqMid.gain.value = 1.4;
+      this.eqHigh.gain.value = -1.8;
     } else {
       this.eqLow.gain.value = 0;
       this.eqMid.gain.value = 0;
@@ -162,28 +168,16 @@ export class NeuralTTSPlayer {
   }
 
   _computeProsody(text, isNarration) {
-    if (!this.settings.dynamicProsody) return { rateDelta: 0, pitchDelta: 0, rangeDelta: 0 };
+    if (!this.settings.dynamicProsody) return { rateDelta: 0 };
     const t = (text || '').trim();
     const low = t.toLowerCase();
-    if (isNarration && /silence|flottement|temps|long/.test(low)) {
-      return { rateDelta: -6, pitchDelta: -10, rangeDelta: -0.14 };
-    }
-    if (isNarration) {
-      return { rateDelta: -2, pitchDelta: -5, rangeDelta: -0.05 };
-    }
-    if (/!/.test(t) && /merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi/.test(low)) {
-      return { rateDelta: 6, pitchDelta: 12, rangeDelta: 0.14 };
-    }
-    if (/!/.test(t)) {
-      return { rateDelta: 4, pitchDelta: 10, rangeDelta: 0.12 };
-    }
-    if (/\?/.test(t)) {
-      return { rateDelta: 2, pitchDelta: 8, rangeDelta: 0.10 };
-    }
-    if (/pleure|triste|pauvre|désolé|malheur/.test(low)) {
-      return { rateDelta: -5, pitchDelta: -12, rangeDelta: -0.10 };
-    }
-    return { rateDelta: 0, pitchDelta: 0, rangeDelta: 0 };
+    if (isNarration && /silence|flottement|temps|long/.test(low)) return { rateDelta: -6 };
+    if (isNarration) return { rateDelta: -2 };
+    if (/!/.test(t) && /merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi/.test(low)) return { rateDelta: 6 };
+    if (/!/.test(t)) return { rateDelta: 4 };
+    if (/\?/.test(t)) return { rateDelta: 2 };
+    if (/pleure|triste|pauvre|désolé|malheur/.test(low)) return { rateDelta: -5 };
+    return { rateDelta: 0 };
   }
 
   _resolveVoiceParams(text, speaker, isNarration = false) {
@@ -209,35 +203,38 @@ export class NeuralTTSPlayer {
       }
     }
 
-    // Apply user's Timbre Anime slider (-8..+10) smoothly to vocal-tract formant + pitch median
     const offset = this.settings.pitchOffset || 0;
-    if (animeFx) {
-      formantRatio += offset * 0.009;
-      pitchMedian += offset * 4.5;
+    if (offset !== 0) {
+      animeFx = true;
+      formantRatio = (preset.animeFx ? formantRatio : 1.0) + offset * 0.008;
+      pitchMedian = (preset.animeFx ? pitchMedian : 225) + offset * 4.0;
+      pitchRange = (preset.animeFx ? pitchRange : 1.04) + Math.max(0, offset) * 0.015;
     }
 
     const prosody = this._computeProsody(text, isNarration);
     ratePct += prosody.rateDelta;
-    pitchMedian += prosody.pitchDelta;
-    pitchRange += prosody.rangeDelta;
 
     const rateClamped = Math.max(-40, Math.min(75, Math.round(ratePct)));
     const rateStr = `${rateClamped >= 0 ? '+' : ''}${rateClamped}%`;
-    const pitchStr = animeFx ? '+0Hz' : `${offset >= 0 ? '+' : ''}${offset}Hz`;
+
+    const usePro = this.settings.provider !== 'edge' && Boolean((this.settings.apiKey || '').trim());
 
     return {
+      provider: usePro ? this.settings.provider : 'edge',
+      apiKey: usePro ? this.settings.apiKey.trim() : '',
+      customVoiceId: usePro ? (this.settings.customVoiceId || '').trim() : '',
       voice,
       rateStr,
-      pitchStr,
+      pitchStr: '+0Hz',
       animeFx,
-      formantRatio: Number(Math.max(0.92, Math.min(1.28, formantRatio)).toFixed(3)),
-      pitchMedian: Number(Math.max(160, Math.min(360, pitchMedian)).toFixed(1)),
-      pitchRange: Number(Math.max(0.95, Math.min(1.65, pitchRange)).toFixed(2)),
+      formantRatio: Number(Math.max(0.95, Math.min(1.13, formantRatio)).toFixed(3)),
+      pitchMedian: Number(Math.max(185, Math.min(282, pitchMedian)).toFixed(1)),
+      pitchRange: Number(Math.max(0.98, Math.min(1.24, pitchRange)).toFixed(2)),
     };
   }
 
   _cacheKey(text, p) {
-    return `${p.voice}|${p.rateStr}|${p.pitchStr}|${p.animeFx}|${p.formantRatio}|${p.pitchMedian}|${p.pitchRange}|${text}`;
+    return `${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.animeFx}|${p.formantRatio}|${p.pitchMedian}|${p.pitchRange}|${text}`;
   }
 
   async fetchTTS(text, speaker = null, isNarration = false) {
@@ -263,9 +260,15 @@ export class NeuralTTSPlayer {
           formant_ratio: p.formantRatio,
           pitch_median: p.pitchMedian,
           pitch_range: p.pitchRange,
+          provider: p.provider,
+          api_key: p.apiKey || null,
+          custom_voice_id: p.customVoiceId || null,
         }),
       });
-      if (!resp.ok) throw new Error(`TTS HTTP ${resp.status}`);
+      if (!resp.ok) {
+        const errObj = await resp.json().catch(() => ({}));
+        throw new Error(errObj.detail || `TTS HTTP ${resp.status}`);
+      }
       const data = await resp.json();
       return {
         audioUrl: data.audio_url,
@@ -285,6 +288,8 @@ export class NeuralTTSPlayer {
 
   prefetch(text, speaker = null, isNarration = false) {
     if (!text || !text.trim()) return;
+    // Avoid prefetching paid API calls unnecessarily unless edge
+    if (this.settings.provider !== 'edge' && (this.settings.apiKey || '').trim()) return;
     this.fetchTTS(text, speaker, isNarration).catch(() => {});
   }
 
@@ -301,25 +306,24 @@ export class NeuralTTSPlayer {
       this.audioCtx = new AC();
       this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
 
-      // Warm Japanese anime studio vocal mastering chain
       this.eqLow = this.audioCtx.createBiquadFilter();
       this.eqLow.type = 'lowshelf';
-      this.eqLow.frequency.value = 230;
+      this.eqLow.frequency.value = 220;
 
       this.eqMid = this.audioCtx.createBiquadFilter();
       this.eqMid.type = 'peaking';
-      this.eqMid.frequency.value = 3200;
-      this.eqMid.Q.value = 1.15;
+      this.eqMid.frequency.value = 3100;
+      this.eqMid.Q.value = 1.1;
 
       this.eqHigh = this.audioCtx.createBiquadFilter();
       this.eqHigh.type = 'highshelf';
-      this.eqHigh.frequency.value = 7200;
+      this.eqHigh.frequency.value = 7400;
 
       const comp = this.audioCtx.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.knee.value = 18;
-      comp.ratio.value = 3;
-      comp.attack.value = 0.008;
+      comp.ratio.value = 2.6;
+      comp.attack.value = 0.01;
       comp.release.value = 0.16;
 
       this.analyser = this.audioCtx.createAnalyser();
@@ -417,7 +421,8 @@ export class NeuralTTSPlayer {
       this._startSyncLoop(token);
     } catch (err) {
       if (token !== this._playToken) return;
-      console.warn('Neural TTS failed, falling back to browser SpeechSynthesis:', err);
+      console.warn('TTS error:', err);
+      this.onError(err);
       this._speakBrowserFallback(clean, meta, token);
     }
   }
@@ -425,7 +430,6 @@ export class NeuralTTSPlayer {
   _speakBrowserFallback(text, meta, token) {
     if (!('speechSynthesis' in window)) {
       this.playing = false;
-      this.onError(new Error('Audio indisponible'));
       this.onEnd(meta, true);
       return;
     }
@@ -433,7 +437,7 @@ export class NeuralTTSPlayer {
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'fr-FR';
     utter.rate = this.settings.rate;
-    utter.pitch = 1.15;
+    utter.pitch = 1.05;
     utter.volume = this.settings.volume;
     const voices = window.speechSynthesis.getVoices();
     const fr = voices.find((v) => v.lang.startsWith('fr') && /natural|online|google|eloise|denise|amélie/i.test(v.name))

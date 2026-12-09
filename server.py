@@ -71,16 +71,23 @@ def load_book(book_id: str) -> dict:
     return data
 
 
-# ===== TTS Endpoint (Edge Neural TTS + Real Praat Vocal-Tract Anime Voice DSP + Cache) =====
+# ===== TTS Endpoint (Gen-3 HD Neural Voices + Smart French Context + Optional ElevenLabs/OpenAI Studio) =====
+import urllib.request
+import urllib.error
+
+
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "fr-BE-CharlineNeural"
-    rate: str = "+5%"
+    voice: str = "en-US-AvaMultilingualNeural"
+    rate: str = "+4%"
     pitch: str = "+0Hz"
     anime_fx: bool = True
-    formant_ratio: float = 1.16
-    pitch_median: float = 300.0
-    pitch_range: float = 1.38
+    formant_ratio: float = 1.06
+    pitch_median: float = 252.0
+    pitch_range: float = 1.12
+    provider: str = "edge"          # "edge" | "elevenlabs" | "openai"
+    api_key: Optional[str] = None
+    custom_voice_id: Optional[str] = None
 
 
 def sanitize_rate(rate: str) -> str:
@@ -99,8 +106,107 @@ def sanitize_pitch(pitch: str) -> str:
     return f"{'+' if v >= 0 else ''}{v}Hz"
 
 
+def prep_multilingual_french(text: str) -> str:
+    """Ensure Gen-3 Multilingual voices detect 100% French on opening 1-word exclamations/questions like 'Armé ? Vous...' or 'Coucou ! Je...'."""
+    # Join isolated 1-word opening sentence with comma so the full sentence context stays French
+    t = re.sub(
+        r"^([A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ][a-zàâäéèêëîïôöùûüç'’-]{1,14})\s*[?!]\s+([A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ])",
+        lambda m: f"{m.group(1)}, {m.group(2).lower()}",
+        text,
+    )
+    # Also avoid isolated "Oh ! " being read with English "Oh"
+    t = re.sub(r"^Oh\s*[!,]?\s+", "Oh, ", t)
+    return t
+
+
+def estimate_word_timings(text: str, total_duration: float) -> list:
+    tokens = [w for w in re.split(r"\s+", text.strip()) if w]
+    if not tokens:
+        return []
+    weights = [max(2, len(re.sub(r"[^a-zA-ZÀ-ÿ0-9]", "", w))) + (3 if re.search(r"[.!?,;:]$", w) else 0) for w in tokens]
+    total_w = sum(weights) or 1
+    dur = max(0.4, total_duration)
+    cursor = 0.05
+    usable = max(0.3, dur - 0.1)
+    out = []
+    for tok, wt in zip(tokens, weights):
+        d = usable * (wt / total_w)
+        out.append({"text": tok, "start": round(cursor, 3), "duration": round(d, 3)})
+        cursor += d
+    return out
+
+
+def synth_elevenlabs_sync(text: str, api_key: str, voice_id: str) -> tuple[bytes, float]:
+    vid = (voice_id or "").strip() or "EXAVITQu4vr4xnSDxMaL"  # Sarah (expressive warm female, multilingual v2.5)
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
+    payload = json.dumps({
+        "text": text,
+        "model_id": "eleven_flash_v2_5",
+        "language_code": "fr",
+        "voice_settings": {
+            "stability": 0.42,
+            "similarity_boost": 0.78,
+            "style": 0.55,
+            "use_speaker_boost": True,
+        },
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "xi-api-key": api_key.strip(),
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        mp3_bytes = resp.read()
+    # Estimate duration cleanly from decoded audio if miniaudio is available
+    dur = max(0.8, len(text) / 14.5)
+    if HAS_ANIME_DSP:
+        try:
+            dec = miniaudio.decode(mp3_bytes, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=1, sample_rate=24000)
+            dur = len(dec.samples) / 24000.0
+        except Exception:
+            pass
+    return mp3_bytes, dur
+
+
+def synth_openai_sync(text: str, api_key: str, voice_name: str, speed: float) -> tuple[bytes, float]:
+    vname = (voice_name or "").strip() or "coral"
+    url = "https://api.openai.com/v1/audio/speech"
+    payload = json.dumps({
+        "model": "gpt-4o-mini-tts",
+        "voice": vname,
+        "input": text,
+        "speed": max(0.65, min(1.65, speed)),
+        "instructions": "Parle en français comme une jeune héroïne d'anime doublée en VF : voix lumineuse, très fluide, vivante, expressive, chaleureuse et parfaitement naturelle, jamais robotique.",
+        "response_format": "mp3",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_key.strip()}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        mp3_bytes = resp.read()
+    dur = max(0.8, len(text) / 14.5)
+    if HAS_ANIME_DSP:
+        try:
+            dec = miniaudio.decode(mp3_bytes, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=1, sample_rate=24000)
+            dur = len(dec.samples) / 24000.0
+        except Exception:
+            pass
+    return mp3_bytes, dur
+
+
 def transform_to_anime_wav(mp3_bytes: bytes, formant_ratio: float, pitch_median: float, pitch_range: float) -> bytes:
-    """Pure-Python zero-ffmpeg vocal-tract formant + pitch-range anime voice transformation."""
+    """Gentle zero-buzz vocal-tract brightness + melodic lift using Praat (strictly bounded to prevent PSOLA artifacts)."""
     sr = 24000
     decoded = miniaudio.decode(
         mp3_bytes,
@@ -113,19 +219,18 @@ def transform_to_anime_wav(mp3_bytes: bytes, formant_ratio: float, pitch_median:
         raise ValueError("Audio trop court")
 
     snd = parselmouth.Sound(samples, sampling_frequency=float(sr))
-    f_ratio = max(0.85, min(1.32, float(formant_ratio)))
-    p_med = max(140.0, min(380.0, float(pitch_median)))
-    p_rng = max(0.85, min(1.75, float(pitch_range)))
+    # Keep strictly inside the ultra-clean artifact-free sweet spot!
+    f_ratio = max(0.94, min(1.14, float(formant_ratio)))
+    p_med = max(170.0, min(285.0, float(pitch_median)))
+    p_rng = max(0.95, min(1.26, float(pitch_range)))
 
-    # Praat Change gender preserves exact duration (1.0) so WordBoundary karaoke stays 100% synced!
-    anime_snd = praat_call(snd, "Change gender", 75.0, 620.0, f_ratio, p_med, p_rng, 1.0)
+    anime_snd = praat_call(snd, "Change gender", 75.0, 560.0, f_ratio, p_med, p_rng, 1.0)
     arr = anime_snd.values[0]
 
-    # Gentle soft normalization + fade in/out to prevent clicks
     peak = float(np.max(np.abs(arr))) if arr.size else 1.0
     if peak > 1e-6:
         arr = arr / peak * 0.90
-    fade = min(240, arr.size // 4)
+    fade = min(220, arr.size // 4)
     if fade > 0:
         ramp = np.linspace(0.0, 1.0, fade)
         arr[:fade] *= ramp
@@ -142,7 +247,7 @@ def transform_to_anime_wav(mp3_bytes: bytes, formant_ratio: float, pitch_median:
 
 
 async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
-    voices_to_try = [voice, voice, "fr-BE-CharlineNeural", "fr-CH-ArianeNeural"]
+    voices_to_try = [voice, voice, "en-US-AvaMultilingualNeural", "fr-BE-CharlineNeural"]
     last_err = None
     for idx, v in enumerate(voices_to_try):
         try:
@@ -182,23 +287,51 @@ async def api_tts(req: TTSRequest):
     if len(text) > 2200:
         text = text[:2200]
 
-    voice = req.voice if req.voice in ALLOWED_VOICES else "fr-BE-CharlineNeural"
-    if voice.startswith("en-US-") and len(text.split()) <= 4:
-        voice = "fr-BE-CharlineNeural"
+    # Optional Ultra-Anime Studio providers (ElevenLabs / OpenAI gpt-4o-mini-tts)
+    if req.provider in ("elevenlabs", "openai") and req.api_key and req.api_key.strip():
+        vid = (req.custom_voice_id or "").strip() or ("EXAVITQu4vr4xnSDxMaL" if req.provider == "elevenlabs" else "coral")
+        rate_m = re.match(r"^([+-]?\d{1,2})%$", (req.rate or "+0%").strip())
+        speed_val = 1.0 + (int(rate_m.group(1)) / 100.0 if rate_m else 0.0)
+        cache_sig = f"pro|{req.provider}|{vid}|{round(speed_val, 2)}|{text}"
+        key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
+        mp3_path = TTS_CACHE_DIR / f"{key}.mp3"
+        meta_path = TTS_CACHE_DIR / f"{key}.json"
+        if mp3_path.exists() and meta_path.exists():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            return {"audio_url": f"/cache/tts/{key}.mp3", "words": meta.get("words", []), "duration": meta.get("duration", 0), "cached": True}
+        try:
+            if req.provider == "elevenlabs":
+                mp3_bytes, dur = await asyncio.to_thread(synth_elevenlabs_sync, text, req.api_key, vid)
+            else:
+                mp3_bytes, dur = await asyncio.to_thread(synth_openai_sync, text, req.api_key, vid, speed_val)
+            words = estimate_word_timings(text, dur)
+            mp3_path.write_bytes(mp3_bytes)
+            meta_path.write_text(json.dumps({"words": words, "duration": round(dur, 3)}, ensure_ascii=False), encoding="utf-8")
+            return {"audio_url": f"/cache/tts/{key}.mp3", "words": words, "duration": round(dur, 3), "cached": False}
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Erreur {req.provider} : {e}")
+
+    voice = req.voice if req.voice in ALLOWED_VOICES else "en-US-AvaMultilingualNeural"
+    synth_text = text
+    if voice.startswith("en-US-"):
+        if len(text.split()) <= 3:
+            # Tiny 1-3 word lines like "Armé ?", "Muni oui." -> pure native French so zero English accent!
+            voice = "fr-BE-CharlineNeural"
+        else:
+            synth_text = prep_multilingual_french(text)
 
     rate = sanitize_rate(req.rate)
-    # When Anime DSP is active, keep Edge-TTS pitch at +0Hz so Edge never adds robotic metallic pitch-shift artifacts!
-    use_anime_dsp = bool(req.anime_fx and HAS_ANIME_DSP)
+    use_anime_dsp = bool(req.anime_fx and HAS_ANIME_DSP and abs(req.formant_ratio - 1.0) > 0.015)
     edge_pitch = "+0Hz" if use_anime_dsp else sanitize_pitch(req.pitch)
 
-    f_ratio = round(max(0.85, min(1.32, req.formant_ratio)), 3)
-    p_med = round(max(140.0, min(380.0, req.pitch_median)), 1)
-    p_rng = round(max(0.85, min(1.75, req.pitch_range)), 2)
+    f_ratio = round(max(0.94, min(1.14, req.formant_ratio)), 3)
+    p_med = round(max(170.0, min(285.0, req.pitch_median)), 1)
+    p_rng = round(max(0.95, min(1.26, req.pitch_range)), 2)
 
     cache_sig = (
-        f"v2|{voice}|{rate}|{edge_pitch}|{use_anime_dsp}|{f_ratio}|{p_med}|{p_rng}|{text}"
+        f"v3|{voice}|{rate}|{edge_pitch}|{use_anime_dsp}|{f_ratio}|{p_med}|{p_rng}|{synth_text}"
         if use_anime_dsp
-        else f"v2|{voice}|{rate}|{edge_pitch}|raw|{text}"
+        else f"v3|{voice}|{rate}|{edge_pitch}|raw|{synth_text}"
     )
     key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
     ext = "wav" if use_anime_dsp else "mp3"
@@ -216,7 +349,7 @@ async def api_tts(req: TTSRequest):
         }
 
     try:
-        mp3_bytes, words, duration = await synthesize_with_retry(text, voice, rate, edge_pitch)
+        mp3_bytes, words, duration = await synthesize_with_retry(synth_text, voice, rate, edge_pitch)
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -225,7 +358,6 @@ async def api_tts(req: TTSRequest):
         try:
             out_bytes = await asyncio.to_thread(transform_to_anime_wav, mp3_bytes, f_ratio, p_med, p_rng)
         except Exception:
-            # Graceful fallback to clean MP3 if audio clip is ultra-short
             ext = "mp3"
             audio_path = TTS_CACHE_DIR / f"{key}.mp3"
             out_bytes = mp3_bytes
