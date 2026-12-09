@@ -14,6 +14,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="preload" as="image" href="/img/bg-day.jpg" />
+  <link rel="preload" as="image" href="/img/bg-sunset.jpg" />
+  <link rel="preload" as="image" href="/img/bg-night.jpg" />
   <script type="importmap">
     {
       "imports": {
@@ -87,11 +90,12 @@
           </div>
 
           <div class="stage-hud-mid">
-            <div class="hud-group" role="group" aria-label="Décor et effets anime">
-              <button class="hud-chip active" data-scene="day" id="scene-day" title="Bibliothèque ensoleillée Sakura">🌸 Matin</button>
-              <button class="hud-chip" data-scene="sunset" id="scene-sunset" title="Classe au coucher du soleil">🌇 Sunset</button>
-              <button class="hud-chip" data-scene="night" id="scene-night" title="Bibliothèque étoilée de nuit">🌙 Nuit</button>
-              <button class="hud-chip" id="btn-stage-fx" title="Personnaliser les effets visuels et ma signature">✨ Effets</button>
+            <div class="hud-group" role="group" aria-label="Décor et heure en temps réel">
+              <button class="hud-chip active" data-scene="auto" id="scene-auto" title="Synchronise tout le décor, la lumière 3D et le site en temps réel avec l’heure">🕒 Temps réel</button>
+              <button class="hud-chip" data-scene="day" id="scene-day" title="Bibliothèque ensoleillée Sakura">🌸<span class="scene-lbl"> Matin</span></button>
+              <button class="hud-chip" data-scene="sunset" id="scene-sunset" title="Classe au coucher du soleil">🌇<span class="scene-lbl"> Soir</span></button>
+              <button class="hud-chip" data-scene="night" id="scene-night" title="Bibliothèque étoilée de nuit">🌙<span class="scene-lbl"> Nuit</span></button>
+              <button class="hud-chip" id="btn-stage-fx" title="Personnaliser les effets visuels, l’heure et ma signature">✨ Effets</button>
               <button class="hud-chip mobile-stage-resize" id="btn-mobile-stage-size" title="Changer la taille d'Hana sur téléphone">↕</button>
             </div>
 
@@ -101,10 +105,10 @@
           </div>
         </div>
 
-        <!-- Floating Effects & Personal Signature Studio -->
-        <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Effets &amp; Signature">
+        <!-- Floating Effects, Real-Time Sky & Personal Signature Studio -->
+        <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Effets, Heure &amp; Signature">
           <div class="fx-pop-head">
-            <span>✨ Effets &amp; Ma Signature</span>
+            <span>✨ Effets, Heure &amp; Signature</span>
             <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer">✕</button>
           </div>
 
@@ -115,6 +119,19 @@
             <button type="button" class="fx-pill on" data-fx="sunbeams"><span>☀️ Rayons</span><span class="fx-state">ON</span></button>
             <button type="button" class="fx-pill on" data-fx="aura"><span>💫 Halo</span><span class="fx-state">ON</span></button>
             <button type="button" class="fx-pill on" data-fx="signature"><span>✍️ Signature</span><span class="fx-state">ON</span></button>
+          </div>
+
+          <div class="fx-divider"></div>
+
+          <div class="fx-clock-box">
+            <div class="fx-clock-top">
+              <span id="fx-clock-readout">🕒 Temps réel</span>
+              <button type="button" class="sub-mini-btn" id="btn-clock-live" title="Revenir à ton heure réelle">🕒 Heure réelle</button>
+            </div>
+            <input type="range" id="slider-clock-preview" class="fx-clock-range" min="0" max="23.5" step="0.5" value="14" aria-label="Tester une heure de la journée" />
+            <div class="fx-clock-ticks">
+              <span>00h 🌙</span><span>07h 🌅</span><span>13h ☀️</span><span>18h 🌇</span><span>23h 🌙</span>
+            </div>
           </div>
 
           <div class="fx-divider"></div>
@@ -261,8 +278,8 @@
       <div class="tab-panel" id="panel-studio">
         <div class="studio-scroll">
           <section class="studio-section">
-            <h3>🎙️ Voix Ultra-Fluides Gen-3 HD (Zéro Effet Robotique)</h3>
-            <p class="muted">Par défaut : <strong>Ava Gen-3 HD</strong> pure (sans filtre robotique) pour une fluidité, une respiration et une expressivité humaines. Tu peux aussi choisir une touche anime douce ou brancher ElevenLabs / OpenAI juste en dessous.</p>
+            <h3>🎙️ Voix Anime Ultra-Mignonne (Style Itsuki Nakano · Zéro Robot)</h3>
+            <p class="muted">Nouveau moteur <strong>Anime Analogique HD</strong> : voix douce, aiguë et ultra-mignonne façon héroïne d’anime VF sans aucun effet robotique. Choisis le preset <strong>Itsuki</strong> (par défaut), <strong>Yui Super Aiguë</strong> ou ajuste la hauteur juste en dessous !</p>
 
             <div class="voice-grid" id="voice-grid"></div>
 
@@ -277,8 +294,8 @@
 
               <div class="slider-field">
                 <label for="slider-pitch">
-                  <span>Touche Anime (0 = 100 % Pure)</span>
-                  <span id="val-pitch">Normal</span>
+                  <span>Hauteur (Aiguë / Mignonne)</span>
+                  <span id="val-pitch">Style Itsuki</span>
                 </label>
                 <input type="range" id="slider-pitch" min="-4" max="6" step="1" value="0" />
               </div>

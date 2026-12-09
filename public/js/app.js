@@ -42,7 +42,8 @@ const state = {
   charName: 'Hana',
   lastPdfKey: '',
   currentPdfPageIdx: 0,
-  sceneTheme: 'day', // 'day' | 'sunset' | 'night'
+  sceneTheme: localStorage.getItem('hana_scene_mode_v2') || 'auto', // 'auto' | 'day' | 'sunset' | 'night'
+  clockPreviewHour: null, // null = real local system time, number (0..23.5) = live preview
   cinemaMode: false,
   fx: loadJsonPref('hana_fx_v1', DEFAULT_FX),
   signature: loadJsonPref('hana_sig_v1', DEFAULT_SIG),
@@ -1076,15 +1077,86 @@ function renderVoiceStudio() {
   });
 }
 
-function setSceneTheme(theme) {
-  state.sceneTheme = theme;
-  document.body.classList.remove('sunset', 'night');
-  if (theme === 'sunset') document.body.classList.add('sunset');
-  if (theme === 'night') document.body.classList.add('night');
+function getRealTimePhase(hourFloat) {
+  const h = ((hourFloat % 24) + 24) % 24;
+  if (h >= 20.25 || h < 5.5) {
+    return { theme: 'night', bodyClass: 'night', label: 'Nuit', icon: '🌙', brightness: (h >= 22 || h < 4) ? 0.88 : 0.94 };
+  }
+  if (h >= 16.75 && h < 20.25) {
+    const t = (h - 16.75) / 3.5; // smoothly deepens across evening
+    return { theme: 'sunset', bodyClass: 'sunset', label: 'Soir', icon: '🌇', brightness: Number((1.02 - t * 0.16).toFixed(2)) };
+  }
+  if (h >= 5.5 && h < 8.5) {
+    return { theme: 'day', bodyClass: 'dawn', label: 'Aube', icon: '🌅', brightness: 0.96 };
+  }
+  if (h >= 12.5 && h < 16.75) {
+    return { theme: 'day', bodyClass: 'afternoon', label: 'Après-midi', icon: '☀️', brightness: 1.03 };
+  }
+  return { theme: 'day', bodyClass: '', label: 'Matin', icon: '🌸', brightness: 1.0 };
+}
+
+function formatHourClock(hourFloat) {
+  const totalMin = Math.round((((hourFloat % 24) + 24) % 24) * 60) % (24 * 60);
+  const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+  const mm = String(totalMin % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function applyRealTimeClock(previewHour = state.clockPreviewHour) {
+  const now = new Date();
+  const realHour = now.getHours() + now.getMinutes() / 60;
+  const isPreview = typeof previewHour === 'number';
+  const hourFloat = isPreview ? previewHour : realHour;
+  const phase = getRealTimePhase(hourFloat);
+  const clockStr = formatHourClock(hourFloat);
+
+  document.body.classList.remove('dawn', 'afternoon', 'sunset', 'night');
+  if (phase.bodyClass) document.body.classList.add(phase.bodyClass);
+  document.documentElement.style.setProperty('--sky-brightness', String(phase.brightness));
+  stage.setRealTimeAtmosphere(hourFloat);
+
+  const autoBtn = $('scene-auto');
+  if (autoBtn) {
+    autoBtn.innerHTML = `${phase.icon} ${clockStr}<span class="scene-lbl"> · ${isPreview ? 'Aperçu' : phase.label}</span>`;
+  }
+  const readout = $('fx-clock-readout');
+  if (readout) {
+    readout.textContent = isPreview
+      ? `${phase.icon} Aperçu ${clockStr} · ${phase.label}`
+      : `🕒 Heure réelle ${clockStr} · ${phase.label}`;
+  }
+  const slider = $('slider-clock-preview');
+  if (slider && !isPreview && document.activeElement !== slider) {
+    slider.value = String(Math.round(realHour * 2) / 2);
+  }
+}
+
+function setSceneTheme(mode) {
+  state.sceneTheme = mode;
+  try { localStorage.setItem('hana_scene_mode_v2', mode); } catch {}
   document.querySelectorAll('[data-scene]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.scene === theme);
+    b.classList.toggle('active', b.dataset.scene === mode);
   });
-  stage.setSceneTheme(theme);
+
+  if (mode === 'auto') {
+    applyRealTimeClock(state.clockPreviewHour);
+    return;
+  }
+
+  state.clockPreviewHour = null;
+  document.body.classList.remove('dawn', 'afternoon', 'sunset', 'night');
+  document.documentElement.style.removeProperty('--sky-brightness');
+  if (mode === 'sunset') document.body.classList.add('sunset');
+  if (mode === 'night') document.body.classList.add('night');
+  stage.setSceneTheme(mode);
+
+  const autoBtn = $('scene-auto');
+  if (autoBtn) autoBtn.innerHTML = '🕒<span class="scene-lbl"> Temps réel</span>';
+  const readout = $('fx-clock-readout');
+  if (readout) {
+    const names = { day: '🌸 Matin (manuel)', sunset: '🌇 Soir (manuel)', night: '🌙 Nuit (manuel)' };
+    readout.textContent = names[mode] || 'Mode manuel';
+  }
 }
 
 // ===== Visual Effects & Personal Signature Studio =====
@@ -1590,7 +1662,7 @@ function bindUI() {
   $('slider-pitch').addEventListener('input', (e) => {
     const val = parseInt(e.target.value, 10);
     tts.updateSettings({ pitchOffset: val });
-    $('val-pitch').textContent = val === 0 ? 'Normal' : (val > 0 ? `+${val} Kawaii` : `${val} Doux`);
+    $('val-pitch').textContent = val === 0 ? 'Style Itsuki' : (val > 0 ? `+${val} Ultra Aiguë` : `${val} Plus douce`);
   });
   $('slider-volume').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
@@ -1612,10 +1684,25 @@ function bindUI() {
   });
   $('btn-test-voice').addEventListener('click', () => {
     speakStandalone(
-      `Coucou, je suis ${state.charName} ! Écoute cette nouvelle voix ultra fluide et naturelle : tu vas adorer découvrir Le Dieu du carnage avec moi !`,
+      `Coucou, je m'appelle ${state.charName} ! Écoute ma nouvelle voix toute douce et mignonne, style héroïne d'anime : ensemble on va lire Le Dieu du carnage et réussir ton examen !`,
       `${state.charName} · Test vocal`,
       'happy'
     );
+  });
+
+  // Real-Time 24h Atmosphere Preview Slider & Live Reset inside FX Popover
+  $('slider-clock-preview')?.addEventListener('input', (e) => {
+    state.clockPreviewHour = parseFloat(e.target.value);
+    state.sceneTheme = 'auto';
+    document.querySelectorAll('[data-scene]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scene === 'auto');
+    });
+    applyRealTimeClock(state.clockPreviewHour);
+  });
+  $('btn-clock-live')?.addEventListener('click', () => {
+    state.clockPreviewHour = null;
+    setSceneTheme('auto');
+    showToast('Synchronisé sur ton heure réelle ! 🕒');
   });
 
   // Optional Studio Pro Voice (ElevenLabs / OpenAI)
@@ -1632,7 +1719,7 @@ function bindUI() {
         return;
       }
       tts.updateSettings({ provider, apiKey, customVoiceId });
-      showToast(provider === 'edge' ? 'Moteur gratuit Gen-3 HD activé !' : `Mode Studio ${provider} activé !`);
+      showToast(provider === 'edge' ? 'Moteur gratuit Anime Analogique HD activé !' : `Mode Studio ${provider} activé !`);
     });
   }
 
@@ -1660,8 +1747,16 @@ function bindUI() {
 async function init() {
   bindUI();
   renderVoiceStudio();
-  stage.setSceneTheme('day');
+  setSceneTheme(state.sceneTheme || 'auto');
   applyEffects();
+
+  // Keep sky, 3D lighting, and entire app theme synced to the real clock every 30s
+  setInterval(() => {
+    if (state.sceneTheme === 'auto' && state.clockPreviewHour === null) {
+      applyRealTimeClock(null);
+    }
+  }, 30000);
+
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();
   if (state.books.length > 0) {

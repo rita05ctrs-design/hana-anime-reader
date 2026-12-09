@@ -1,83 +1,65 @@
 export const VOICE_PRESETS = [
   {
-    id: 'hana-ava-pure',
-    label: 'Hana · Ultra-Fluide HD (Ava Gen-3)',
+    id: 'hana-itsuki',
+    label: 'Itsuki · Ultra-Mignonne Anime ✨',
     voice: 'en-US-AvaMultilingualNeural',
-    animeFx: false,
-    formantRatio: 1.0,
-    pitchMedian: 225,
-    pitchRange: 1.0,
-    baseRateBoost: 4,
-    badge: 'La + Fluide ✨',
-    desc: 'Voix neuronale Gen-3 HD 100 % pure sans aucun filtre : respiration humaine, souriante, ultra-fluide et expressive',
+    tapeFactor: 1.26,
+    baseRateBoost: 2,
+    badge: 'Style Itsuki 🌸',
+    desc: 'Voix d’héroïne d’anime douce, aiguë et ultra-mignonne (style Itsuki Nakano VF), zéro effet robotique',
   },
   {
-    id: 'hana-ava-anime',
-    label: 'Hana · Anime Douce HD',
+    id: 'yui-ultra-kawaii',
+    label: 'Yui · Super Aiguë & Kawaii 🎀',
     voice: 'en-US-AvaMultilingualNeural',
-    animeFx: true,
-    formantRatio: 1.06,
-    pitchMedian: 252,
-    pitchRange: 1.13,
-    baseRateBoost: 5,
-    badge: 'Anime Doux 🌸',
-    desc: 'Même fluidité humaine d’Ava HD avec une touche anime douce et lumineuse (zéro effet robotique)',
+    tapeFactor: 1.32,
+    baseRateBoost: 3,
+    badge: 'Ultra Aiguë 💫',
+    desc: 'Encore plus aiguë, pétillante et mignonne, façon héroïne kawaii très expressive',
   },
   {
-    id: 'emma-pure',
-    label: 'Emma · Pétillante & Naturelle HD',
+    id: 'emma-anime-joy',
+    label: 'Emma · Anime Pétillante & Joyeuse 🌟',
     voice: 'en-US-EmmaMultilingualNeural',
-    animeFx: false,
-    formantRatio: 1.0,
-    pitchMedian: 225,
-    pitchRange: 1.0,
-    baseRateBoost: 4,
-    badge: 'HD Gen-3 💫',
-    desc: 'Voix Gen-3 HD enjouée, claire et très vivante — zéro filtre, zéro grain métallique',
+    tapeFactor: 1.25,
+    baseRateBoost: 3,
+    badge: 'Énergique',
+    desc: 'Timbre anime dynamique, joyeux et souriant façon doublage Crunchyroll VF',
   },
   {
-    id: 'emma-anime',
-    label: 'Emma · Héroïne Anime HD',
-    voice: 'en-US-EmmaMultilingualNeural',
-    animeFx: true,
-    formantRatio: 1.06,
-    pitchMedian: 256,
-    pitchRange: 1.14,
-    baseRateBoost: 5,
-    badge: 'Enjouée',
-    desc: 'Intonation enthousiaste d’Emma HD légèrement rehaussée façon héroïne d’anime',
-  },
-  {
-    id: 'yui-kawaii-hd',
-    label: 'Yui · Kawaii Lumineuse HD',
-    voice: 'en-US-AvaMultilingualNeural',
-    animeFx: true,
-    formantRatio: 1.10,
-    pitchMedian: 270,
-    pitchRange: 1.20,
-    baseRateBoost: 6,
-    badge: 'Kawaii',
-    desc: 'Timbre plus jeune et kawaii basé sur l’acting naturel d’Ava Gen-3 HD',
-  },
-  {
-    id: 'shino-fr-pure',
-    label: 'Shino · 100 % Française Pure',
+    id: 'charline-kawaii-fr',
+    label: 'Shino · 100 % Française Kawaii 🇫🇷',
     voice: 'fr-BE-CharlineNeural',
-    animeFx: false,
-    formantRatio: 1.0,
-    pitchMedian: 215,
-    pitchRange: 1.0,
-    baseRateBoost: 4,
-    badge: 'Native FR',
-    desc: 'Voix française native pure et douce, sans aucune transformation',
+    tapeFactor: 1.25,
+    baseRateBoost: 2,
+    badge: '100 % FR',
+    desc: 'Accent 100 % français natif avec timbre anime aigu, doux et cristallin',
+  },
+  {
+    id: 'eloise-douce-fr',
+    label: 'Éloïse · Jeune Fille Douce FR 🌷',
+    voice: 'fr-FR-EloiseNeural',
+    tapeFactor: 1.07,
+    baseRateBoost: 2,
+    badge: 'Douce FR',
+    desc: 'Voix de jeune fille française naturellement douce, tendre et très apaisante',
+  },
+  {
+    id: 'hana-ava-natural',
+    label: 'Ava · Naturelle Posée (Sans Aigu)',
+    voice: 'en-US-AvaMultilingualNeural',
+    tapeFactor: 1.0,
+    baseRateBoost: 3,
+    badge: 'Naturelle',
+    desc: 'Voix HD naturelle plus posée, si tu préfères une tonalité calme pour réviser',
   },
 ];
 
 const CAST_VOICE_MAP = {
-  'VÉRONIQUE': { voice: 'en-US-EmmaMultilingualNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 225, pitchRange: 1.0 },
-  'ANNETTE':   { voice: 'en-US-AvaMultilingualNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 225, pitchRange: 1.0 },
-  'MICHEL':    { voice: 'fr-FR-YvesNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 140, pitchRange: 1.0 },
-  'ALAIN':     { voice: 'fr-BE-GerardNeural', animeFx: false, formantRatio: 1.0, pitchMedian: 135, pitchRange: 1.0 },
+  'VÉRONIQUE': { voice: 'en-US-EmmaMultilingualNeural', tapeFactor: 1.18 },
+  'ANNETTE':   { voice: 'en-US-AvaMultilingualNeural', tapeFactor: 1.26 },
+  'MICHEL':    { voice: 'fr-FR-YvesNeural', tapeFactor: 1.0 },
+  'ALAIN':     { voice: 'fr-BE-GerardNeural', tapeFactor: 1.0 },
 };
 
 export class NeuralTTSPlayer {
@@ -88,8 +70,11 @@ export class NeuralTTSPlayer {
     this.onEnd = opts.onEnd || (() => {});
     this.onError = opts.onError || (() => {});
 
+    const savedPreset = localStorage.getItem('hana_voice_preset_v2');
+    const validPreset = VOICE_PRESETS.some((p) => p.id === savedPreset) ? savedPreset : 'hana-itsuki';
+
     this.settings = {
-      presetId: 'hana-ava-pure',
+      presetId: validPreset,
       rate: 1.0,
       pitchOffset: 0,
       volume: 0.95,
@@ -147,6 +132,7 @@ export class NeuralTTSPlayer {
 
   updateSettings(partial) {
     Object.assign(this.settings, partial);
+    if (partial.presetId !== undefined) localStorage.setItem('hana_voice_preset_v2', this.settings.presetId);
     if (partial.provider !== undefined) localStorage.setItem('hana_tts_provider', this.settings.provider);
     if (partial.apiKey !== undefined) localStorage.setItem('hana_tts_apikey', this.settings.apiKey);
     if (partial.customVoiceId !== undefined) localStorage.setItem('hana_tts_voiceid', this.settings.customVoiceId);
@@ -183,10 +169,7 @@ export class NeuralTTSPlayer {
   _resolveVoiceParams(text, speaker, isNarration = false) {
     const preset = this.getPreset();
     let voice = preset.voice;
-    let animeFx = preset.animeFx;
-    let formantRatio = preset.formantRatio;
-    let pitchMedian = preset.pitchMedian;
-    let pitchRange = preset.pitchRange;
+    let tapeFactor = preset.tapeFactor ?? 1.26;
     let ratePct = Math.round((this.settings.rate - 1.0) * 100) + (preset.baseRateBoost || 0);
 
     if (this.settings.castMode && !isNarration && speaker) {
@@ -194,22 +177,18 @@ export class NeuralTTSPlayer {
       for (const [key, cfg] of Object.entries(CAST_VOICE_MAP)) {
         if (upper.includes(key)) {
           voice = cfg.voice;
-          animeFx = cfg.animeFx;
-          formantRatio = cfg.formantRatio;
-          pitchMedian = cfg.pitchMedian;
-          pitchRange = cfg.pitchRange;
+          tapeFactor = cfg.tapeFactor;
           break;
         }
       }
     }
 
+    // Smooth analog tape pitch adjustment from user slider (zero robotic buzz!)
     const offset = this.settings.pitchOffset || 0;
     if (offset !== 0) {
-      animeFx = true;
-      formantRatio = (preset.animeFx ? formantRatio : 1.0) + offset * 0.008;
-      pitchMedian = (preset.animeFx ? pitchMedian : 225) + offset * 4.0;
-      pitchRange = (preset.animeFx ? pitchRange : 1.04) + Math.max(0, offset) * 0.015;
+      tapeFactor = tapeFactor + offset * 0.024;
     }
+    tapeFactor = Number(Math.max(0.88, Math.min(1.42, tapeFactor)).toFixed(3));
 
     const prosody = this._computeProsody(text, isNarration);
     ratePct += prosody.rateDelta;
@@ -226,15 +205,12 @@ export class NeuralTTSPlayer {
       voice,
       rateStr,
       pitchStr: '+0Hz',
-      animeFx,
-      formantRatio: Number(Math.max(0.95, Math.min(1.13, formantRatio)).toFixed(3)),
-      pitchMedian: Number(Math.max(185, Math.min(282, pitchMedian)).toFixed(1)),
-      pitchRange: Number(Math.max(0.98, Math.min(1.24, pitchRange)).toFixed(2)),
+      tapeFactor,
     };
   }
 
   _cacheKey(text, p) {
-    return `${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.animeFx}|${p.formantRatio}|${p.pitchMedian}|${p.pitchRange}|${text}`;
+    return `v4|${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.tapeFactor}|${text}`;
   }
 
   async fetchTTS(text, speaker = null, isNarration = false) {
@@ -256,10 +232,7 @@ export class NeuralTTSPlayer {
           voice: p.voice,
           rate: p.rateStr,
           pitch: p.pitchStr,
-          anime_fx: p.animeFx,
-          formant_ratio: p.formantRatio,
-          pitch_median: p.pitchMedian,
-          pitch_range: p.pitchRange,
+          tape_factor: p.tapeFactor,
           provider: p.provider,
           api_key: p.apiKey || null,
           custom_voice_id: p.customVoiceId || null,

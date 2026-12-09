@@ -289,6 +289,50 @@ export class AnimeVRMStage {
     }
   }
 
+  setRealTimeAtmosphere(hourFloat) {
+    const h = ((hourFloat % 24) + 24) % 24;
+    if (h >= 20.25 || h < 5.5) {
+      // Deep starry night with warm study lamp + moonlit rim
+      this.setSceneTheme('night');
+      const deepFactor = (h >= 22 || h < 4) ? 1.0 : 0.85;
+      this.hemiLight.intensity = 0.78 + (1 - deepFactor) * 0.10;
+      this.keyLight.intensity = 1.32;
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.95;
+    } else if (h >= 16.75 && h < 20.25) {
+      // Continuous golden-hour sunset -> crimson dusk progression
+      const t = (h - 16.75) / 3.5; // 0.0 at 16:45 -> 1.0 at 20:15
+      this.setSceneTheme('sunset');
+      this.hemiLight.color.setHex(t > 0.65 ? 0xd9a8c4 : 0xffe4cc);
+      this.hemiLight.intensity = 0.96 - t * 0.18;
+      this.keyLight.color.setHex(t > 0.6 ? 0xffa675 : 0xffcfa0);
+      this.keyLight.intensity = 1.50 - t * 0.18;
+      this.rimLight.color.setHex(t > 0.6 ? 0xff7b78 : 0xffad7a);
+      this.rimLight.intensity = 1.22 + t * 0.16;
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.76 + t * 0.18;
+    } else if (h >= 5.5 && h < 8.5) {
+      // Soft rose-pink anime dawn
+      this.setSceneTheme('day');
+      this.hemiLight.color.setHex(0xfff0f5);
+      this.hemiLight.intensity = 0.92;
+      this.keyLight.color.setHex(0xffdfd2);
+      this.keyLight.intensity = 1.28;
+      this.rimLight.color.setHex(0xffb5cc);
+      this.rimLight.intensity = 1.18;
+    } else if (h >= 12.5 && h < 16.75) {
+      // Warm sunlit afternoon
+      this.setSceneTheme('day');
+      this.hemiLight.color.setHex(0xfff8ee);
+      this.hemiLight.intensity = 1.02;
+      this.keyLight.color.setHex(0xffeec8);
+      this.keyLight.intensity = 1.46;
+      this.rimLight.color.setHex(0xffd2b8);
+      this.rimLight.intensity = 1.08;
+    } else {
+      // Fresh bright sakura morning (08:30 - 12:30)
+      this.setSceneTheme('day');
+    }
+  }
+
   setNightMode(isNight) {
     this.setSceneTheme(isNight ? 'night' : 'day');
   }

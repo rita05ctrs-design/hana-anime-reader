@@ -272,19 +272,27 @@ button {
   background-size: cover;
   background-position: center 42%;
   background-image: url('/img/bg-day.jpg');
-  filter: blur(1.4px) saturate(1.1);
+  filter: blur(1.4px) brightness(var(--sky-brightness, 1)) saturate(1.1);
   transform: scale(1.04);
-  transition: background-image 0.55s ease, filter 0.45s ease;
+  transition: background-image 0.65s ease, filter 0.65s ease;
   will-change: transform;
   z-index: 0;
 }
+body.dawn .stage-bg-layer {
+  background-image: url('/img/bg-day.jpg');
+  filter: blur(1.4px) brightness(var(--sky-brightness, 0.96)) saturate(1.16) hue-rotate(-6deg);
+}
+body.afternoon .stage-bg-layer {
+  background-image: url('/img/bg-day.jpg');
+  filter: blur(1.4px) brightness(var(--sky-brightness, 1.03)) saturate(1.15) sepia(0.06);
+}
 body.sunset .stage-bg-layer {
   background-image: url('/img/bg-sunset.jpg');
-  filter: blur(1.4px) saturate(1.16);
+  filter: blur(1.4px) brightness(var(--sky-brightness, 1)) saturate(1.18);
 }
 body.night .stage-bg-layer {
   background-image: url('/img/bg-night.jpg');
-  filter: blur(1.4px) brightness(0.92) saturate(1.14);
+  filter: blur(1.4px) brightness(var(--sky-brightness, 0.92)) saturate(1.14);
 }
 
 /* Cinematic Animated Sunbeam God Rays Layer */
@@ -616,6 +624,33 @@ body.night .stage-aura {
   background: var(--accent);
   border-color: transparent;
   color: #fff;
+}
+
+.fx-clock-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fx-clock-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #FFD7B8;
+}
+.fx-clock-range {
+  width: 100%;
+  accent-color: #FF90AA;
+  cursor: pointer;
+}
+.fx-clock-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: rgba(255, 240, 236, 0.65);
+  margin-top: -3px;
 }
 
 .status-badge {
@@ -1758,6 +1793,7 @@ body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B
 
 @media (max-width: 540px) {
   #btn-phone-modal, #btn-ambient, #cam-full, #btn-stage-fx { display: none; }
+  .scene-lbl { display: none; }
   .brand-sub { display: none; }
   .brand-title { font-size: 13px; }
 }
