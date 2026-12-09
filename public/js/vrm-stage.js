@@ -354,6 +354,11 @@ export class AnimeVRMStage {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
+      const isPortrait = this.camera.aspect < 0.72;
+      if (this.vrm && this._lastPortraitMode !== isPortrait) {
+        this._lastPortraitMode = isPortrait;
+        this._recalibrateCameraPresets(false);
+      }
     };
 
     this._resizeObserver = new ResizeObserver(() => this._onResize());
@@ -443,19 +448,14 @@ export class AnimeVRMStage {
       this._applyPose(0, 0.016);
       this.vrm.update(0.016);
 
-      // Recalibrate camera nicely to actual head bone height with generous top headroom below HUD pills
+      // Recalibrate camera nicely to actual head bone height (desktop split & portrait full-screen phone!)
       const head = vrm.humanoid?.getNormalizedBoneNode('head');
       if (head) {
         const headPos = new THREE.Vector3();
         head.getWorldPosition(headPos);
-        const headY = THREE.MathUtils.clamp(headPos.y, 1.15, 1.65);
-        CAMERA_PRESETS.portrait.pos = [0, headY + 0.04, 1.28];
-        CAMERA_PRESETS.portrait.target = [0, headY - 0.04, 0];
-        CAMERA_PRESETS.bust.pos = [0, headY - 0.04, 2.08];
-        CAMERA_PRESETS.bust.target = [0, headY - 0.14, 0];
-        CAMERA_PRESETS.full.pos = [0, headY * 0.68, 3.25];
-        CAMERA_PRESETS.full.target = [0, headY * 0.62, 0];
-        this.setCameraPreset('bust', false);
+        this._headY = THREE.MathUtils.clamp(headPos.y, 1.15, 1.65);
+        this._lastPortraitMode = this.camera.aspect < 0.72;
+        this._recalibrateCameraPresets(false);
       }
 
       // Greet with a warm smile!
@@ -471,7 +471,44 @@ export class AnimeVRMStage {
     }
   }
 
-  setCameraPreset(presetName, animate = true) {
+  _recalibrateCameraPresets(animate = false) {
+    const headY = this._headY || 1.40;
+    const isPortrait = this.camera.aspect < 0.72;
+    if (isPortrait) {
+      // Full-screen vertical phone framing: generous sky headroom + full graceful anime torso!
+      CAMERA_PRESETS.portrait.pos = [0, headY - 0.02, 1.65];
+      CAMERA_PRESETS.portrait.target = [0, headY - 0.14, 0];
+      CAMERA_PRESETS.bust.pos = [0, headY - 0.24, 2.66];
+      CAMERA_PRESETS.bust.target = [0, headY - 0.36, 0];
+      CAMERA_PRESETS.full.pos = [0, headY * 0.64, 3.65];
+      CAMERA_PRESETS.full.target = [0, headY * 0.56, 0];
+      CAMERA_PRESETS.sheetPeek = {
+        pos: [0, headY - 0.30, 2.26],
+        target: [0, headY - 0.42, 0],
+      };
+    } else {
+      CAMERA_PRESETS.portrait.pos = [0, headY + 0.04, 1.28];
+      CAMERA_PRESETS.portrait.target = [0, headY - 0.04, 0];
+      CAMERA_PRESETS.bust.pos = [0, headY - 0.04, 2.08];
+      CAMERA_PRESETS.bust.target = [0, headY - 0.14, 0];
+      CAMERA_PRESETS.full.pos = [0, headY * 0.68, 3.25];
+      CAMERA_PRESETS.full.target = [0, headY * 0.62, 0];
+      CAMERA_PRESETS.sheetPeek = CAMERA_PRESETS.bust;
+    }
+    const targetPreset = (isPortrait && this._mobileSheetPeek) ? 'sheetPeek' : (this._activePreset || 'bust');
+    this.setCameraPreset(targetPreset, animate, true);
+  }
+
+  setMobileSheetPeek(isOpen) {
+    this._mobileSheetPeek = !!isOpen;
+    if (!this.vrm || this.camera.aspect >= 0.72) return;
+    this.setCameraPreset(this._mobileSheetPeek ? 'sheetPeek' : (this._activePreset || 'bust'), true, true);
+  }
+
+  setCameraPreset(presetName, animate = true, internal = false) {
+    if (!internal && presetName !== 'sheetPeek') {
+      this._activePreset = presetName;
+    }
     const preset = CAMERA_PRESETS[presetName] || CAMERA_PRESETS.bust;
     if (!animate) {
       this.camera.position.set(...preset.pos);
@@ -486,7 +523,7 @@ export class AnimeVRMStage {
       startTarget: this.controls.target.clone(),
       endTarget: new THREE.Vector3(...preset.target),
       t: 0,
-      duration: 0.55,
+      duration: 0.48,
     };
   }
 

@@ -147,7 +147,46 @@
           </div>
         </div>
 
-        <!-- Visual Novel Cinema Subtitles -->
+        <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (hidden on desktop) -->
+        <div class="mob-top-bar" id="mob-top-bar">
+          <button type="button" class="mob-status-pill" id="mob-status-pill" title="Ouvrir Effets &amp; Heure">
+            <span class="mob-pill-dot" id="mob-pill-dot"></span>
+            <span class="mob-pill-name" id="mob-char-label">Hana</span>
+            <span class="mob-pill-sep">·</span>
+            <span id="mob-clock-label">🕒 Auto</span>
+          </button>
+
+          <button type="button" class="stage-signature mob-signature style-script" id="mob-stage-signature" title="Modifier ta signature">
+            <span class="sig-text" id="mob-sig-display-text">✦ Rita</span>
+          </button>
+        </div>
+
+        <div class="mob-side-rail" id="mob-side-rail" aria-label="Actions rapides">
+          <button type="button" class="mob-rail-btn" id="mob-btn-char" title="Changer de personnage">
+            <span class="rail-ico">👧</span>
+            <span class="rail-lbl">Perso</span>
+          </button>
+          <button type="button" class="mob-rail-btn" id="mob-btn-fx" title="Effets, heure &amp; signature">
+            <span class="rail-ico">✨</span>
+            <span class="rail-lbl">Effets</span>
+          </button>
+          <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Musique douce Lo-Fi">
+            <span class="rail-ico">🎵</span>
+            <span class="rail-lbl">Lo-Fi</span>
+          </button>
+          <button type="button" class="mob-rail-btn" id="mob-btn-summary" title="Résumé vocal express">
+            <span class="rail-ico">⚡</span>
+            <span class="rail-lbl">Résumé</span>
+          </button>
+          <button type="button" class="mob-rail-btn" id="mob-btn-zen" title="Admirer Hana en plein écran pur">
+            <span class="rail-ico">👁️</span>
+            <span class="rail-lbl">Zen</span>
+          </button>
+        </div>
+
+        <button type="button" class="mob-zen-exit" id="mob-btn-zen-exit">👁️ Afficher l’interface</button>
+
+        <!-- Visual Novel Cinema Subtitles (+ Mobile Floating Playback Capsule) -->
         <div class="subtitle-overlay" id="subtitle-overlay">
           <div class="subtitle-box">
             <div class="subtitle-meta">
@@ -158,19 +197,34 @@
                 </span>
               </div>
               <div class="subtitle-controls">
+                <span class="mob-page-badge" id="mob-page-badge">p. 8</span>
                 <button class="sub-mini-btn" id="btn-sub-smaller" title="Réduire les sous-titres">A-</button>
                 <button class="sub-mini-btn" id="btn-sub-larger" title="Agrandir les sous-titres">A+</button>
                 <button class="sub-mini-btn" id="btn-sub-hide" title="Masquer les sous-titres">✕</button>
               </div>
             </div>
             <div class="subtitle-text" id="subtitle-text">
-              Coucou ! Clique sur <strong>Lire le livre</strong> ou sur n’importe quelle réplique à droite pour qu’on lise <em>Le Dieu du carnage</em> ensemble ✨
+              Coucou ! Appuie sur <strong>Lire</strong> pour qu’on découvre <em>Le Dieu du carnage</em> ensemble ✨
             </div>
+            <div class="mob-mini-progress">
+              <input type="range" id="mob-scrubber" class="mob-scrubber" min="0" max="100" value="0" aria-label="Position dans le livre" />
+            </div>
+          </div>
+
+          <div class="mob-play-capsule" id="mob-play-capsule">
+            <button type="button" class="mob-ctrl-btn" id="mob-btn-prev" title="Réplique précédente">⏮</button>
+            <button type="button" class="mob-play-main" id="mob-btn-play" title="Lire / Pause">
+              <span id="mob-play-icon">▶</span>
+              <span id="mob-play-label">Lire</span>
+            </button>
+            <button type="button" class="mob-ctrl-btn" id="mob-btn-next" title="Réplique suivante">⏭</button>
+            <button type="button" class="mob-ctrl-btn mob-mic-pill" id="mob-btn-mic" title="Parler à Hana au micro">🎙️</button>
+            <button type="button" class="mob-ctrl-btn mob-speed-pill" id="mob-btn-speed" title="Changer la vitesse">1.0×</button>
           </div>
         </div>
       </div>
 
-      <!-- Playback Transport Controls -->
+      <!-- Desktop Playback Transport Controls -->
       <div class="transport-dock">
         <div class="progress-row">
           <span class="phase-label" id="current-phase-label">Page 8 · Présentation des personnages</span>
@@ -199,8 +253,21 @@
       </div>
     </section>
 
-    <!-- RIGHT: INTERACTIVE BOOK + EXAM STUDY STUDIO + CHAT + VOICE/UPLOAD -->
-    <section class="workspace-column" aria-label="Espace Livre et Révisions">
+    <div class="mob-sheet-backdrop" id="mob-sheet-backdrop" aria-hidden="true"></div>
+
+    <!-- RIGHT (Desktop) / SLIDE-UP iOS GLASS SHEET (Mobile): BOOK + STUDY + CHAT + VOICE -->
+    <section class="workspace-column" id="workspace-column" aria-label="Espace Livre et Révisions">
+      <div class="mob-sheet-bar" id="mob-sheet-bar">
+        <div class="mob-sheet-handle" aria-hidden="true"></div>
+        <div class="mob-sheet-head-row">
+          <span class="mob-sheet-title" id="mob-sheet-title">📖 Livre en direct</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-expand" title="Agrandir / Réduire le panneau">⤢</button>
+            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-close" title="Fermer et revenir à Hana plein écran">✕</button>
+          </div>
+        </div>
+      </div>
+
       <nav class="workspace-tabs" role="tablist">
         <button class="tab-btn active" role="tab" data-tab="reader" id="tab-reader">📖 Livre en direct</button>
         <button class="tab-btn" role="tab" data-tab="study" id="tab-study">🎓 Résumé &amp; Examens</button>
@@ -374,21 +441,25 @@
     </section>
   </main>
 
-  <!-- Native Mobile Bottom Tab Navigation -->
+  <!-- Floating Glass Native Mobile Bottom Dock -->
   <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Navigation mobile">
-    <button type="button" class="mob-nav-btn active" data-tab="reader">
+    <button type="button" class="mob-nav-btn active" data-mob-tab="stage" id="mob-tab-stage">
+      <span class="mob-ico" aria-hidden="true">🌸</span>
+      <span>Hana</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-tab="reader" id="mob-tab-reader">
       <span class="mob-ico" aria-hidden="true">📖</span>
       <span>Livre</span>
     </button>
-    <button type="button" class="mob-nav-btn" data-tab="study">
+    <button type="button" class="mob-nav-btn" data-mob-tab="study" id="mob-tab-study">
       <span class="mob-ico" aria-hidden="true">🎓</span>
       <span>Examens</span>
     </button>
-    <button type="button" class="mob-nav-btn" data-tab="chat">
+    <button type="button" class="mob-nav-btn" data-mob-tab="chat" id="mob-tab-chat">
       <span class="mob-ico" aria-hidden="true">💬</span>
       <span>Parler</span>
     </button>
-    <button type="button" class="mob-nav-btn" data-tab="studio">
+    <button type="button" class="mob-nav-btn" data-mob-tab="studio" id="mob-tab-studio">
       <span class="mob-ico" aria-hidden="true">🎚️</span>
       <span>Voix</span>
     </button>

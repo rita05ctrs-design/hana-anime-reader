@@ -106,6 +106,13 @@ function setStatus(label, mode = 'idle') {
   dot.classList.remove('speaking', 'listening');
   if (mode === 'speaking') dot.classList.add('speaking');
   if (mode === 'listening') dot.classList.add('listening');
+
+  const mobDot = $('mob-pill-dot');
+  if (mobDot) {
+    mobDot.classList.remove('speaking', 'listening');
+    if (mode === 'speaking') mobDot.classList.add('speaking');
+    if (mode === 'listening') mobDot.classList.add('listening');
+  }
 }
 
 // ===== 3D Anime Stage =====
@@ -439,13 +446,22 @@ function updateProgressUI(idx) {
   const seg = segs[idx];
   const pct = total > 1 ? Math.round((idx / (total - 1)) * 100) : 0;
 
+  const maxIdx = Math.max(0, total - 1);
   const scrubber = $('book-scrubber');
-  scrubber.max = Math.max(0, total - 1);
+  scrubber.max = maxIdx;
   scrubber.value = idx;
+
+  const mobScrubber = $('mob-scrubber');
+  if (mobScrubber) {
+    mobScrubber.max = maxIdx;
+    mobScrubber.value = idx;
+  }
 
   $('progress-stats').textContent = `${idx + 1} / ${total} · ${pct}%`;
   if (seg) {
     $('current-phase-label').textContent = `Page ${seg.page}${seg.phase ? ' · ' + seg.phase : ''}`;
+    const mobPage = $('mob-page-badge');
+    if (mobPage) mobPage.textContent = `p. ${seg.page}`;
   }
 }
 
@@ -581,15 +597,23 @@ function togglePlayPause() {
 function updatePlayButtonUI() {
   const icon = $('play-icon');
   const label = $('play-label');
+  const mobIcon = $('mob-play-icon');
+  const mobLabel = $('mob-play-label');
   if (tts.playing && !tts.paused) {
     icon.textContent = '⏸';
     label.textContent = 'Pause';
+    if (mobIcon) mobIcon.textContent = '⏸';
+    if (mobLabel) mobLabel.textContent = 'Pause';
   } else if (tts.paused) {
     icon.textContent = '▶';
     label.textContent = 'Reprendre';
+    if (mobIcon) mobIcon.textContent = '▶';
+    if (mobLabel) mobLabel.textContent = 'Suite';
   } else {
     icon.textContent = '▶';
     label.textContent = 'Lire le livre';
+    if (mobIcon) mobIcon.textContent = '▶';
+    if (mobLabel) mobLabel.textContent = 'Lire';
   }
 }
 
@@ -628,7 +652,11 @@ function startFullAudioSummary() {
 
   state.summaryQueue = [...items];
   state.isPlayingSummary = true;
-  switchTab('study');
+  if (window.innerWidth <= 920) {
+    openMobileTab('stage');
+  } else {
+    switchTab('study');
+  }
   playNextSummaryItem();
 }
 
@@ -1023,7 +1051,8 @@ function toggleMicrophone() {
 
   recognition.onstart = () => {
     isMicRecording = true;
-    $('btn-mic').classList.add('recording');
+    $('btn-mic')?.classList.add('recording');
+    $('mob-btn-mic')?.classList.add('recording');
     stage.setListening(true);
     setStatus('Je t’écoute… 🎙️', 'listening');
   };
@@ -1045,7 +1074,8 @@ function toggleMicrophone() {
 
   recognition.onend = () => {
     isMicRecording = false;
-    $('btn-mic').classList.remove('recording');
+    $('btn-mic')?.classList.remove('recording');
+    $('mob-btn-mic')?.classList.remove('recording');
     stage.setListening(false);
     setStatus('Prête à lire', 'idle');
     const q = $('chat-input').value.trim();
@@ -1119,6 +1149,10 @@ function applyRealTimeClock(previewHour = state.clockPreviewHour) {
   if (autoBtn) {
     autoBtn.innerHTML = `${phase.icon} ${clockStr}<span class="scene-lbl"> · ${isPreview ? 'Aperçu' : phase.label}</span>`;
   }
+  const mobClock = $('mob-clock-label');
+  if (mobClock) {
+    mobClock.textContent = `${phase.icon} ${clockStr}`;
+  }
   const readout = $('fx-clock-readout');
   if (readout) {
     readout.textContent = isPreview
@@ -1152,6 +1186,10 @@ function setSceneTheme(mode) {
 
   const autoBtn = $('scene-auto');
   if (autoBtn) autoBtn.innerHTML = '🕒<span class="scene-lbl"> Temps réel</span>';
+  const mobClock = $('mob-clock-label');
+  const mobLabels = { day: '🌸 Matin', sunset: '🌇 Soir', night: '🌙 Nuit' };
+  if (mobClock) mobClock.textContent = mobLabels[mode] || '🌸 Matin';
+
   const readout = $('fx-clock-readout');
   if (readout) {
     const names = { day: '🌸 Matin (manuel)', sunset: '🌇 Soir (manuel)', night: '🌙 Nuit (manuel)' };
@@ -1194,13 +1232,15 @@ function applySignature() {
   const visible = !!state.fx.signature && raw.length > 0;
   const style = state.signature.style || 'script';
 
-  const seal = $('stage-signature');
-  const display = $('sig-display-text');
-  if (seal && display) {
-    display.textContent = raw || '✦ Ma Signature';
-    seal.classList.remove('style-script', 'style-hanko', 'style-minimal');
-    seal.classList.add(`style-${style}`);
-    seal.classList.toggle('hidden-sig', !visible);
+  for (const [sealId, dispId] of [['stage-signature', 'sig-display-text'], ['mob-stage-signature', 'mob-sig-display-text']]) {
+    const seal = $(sealId);
+    const display = $(dispId);
+    if (seal && display) {
+      display.textContent = raw || '✦ Ma Signature';
+      seal.classList.remove('style-script', 'style-hanko', 'style-minimal');
+      seal.classList.add(`style-${style}`);
+      seal.classList.toggle('hidden-sig', !visible);
+    }
   }
 
   const coverSig = $('book-cover-sig');
@@ -1222,10 +1262,19 @@ function applySignature() {
 }
 
 function setFxPopoverOpen(open, focusInput = false) {
+  if (open && window.innerWidth <= 920 && document.body.classList.contains('mob-sheet-open')) {
+    document.body.classList.remove('mob-sheet-open', 'mob-sheet-expanded');
+    document.querySelectorAll('.mob-nav-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobTab === 'stage');
+    });
+    state.mobileActiveTab = 'stage';
+    stage.setMobileSheetPeek(false);
+  }
   state.fxOpen = !!open;
   $('fx-popover')?.classList.toggle('hidden', !state.fxOpen);
   $('btn-fx-toggle')?.classList.toggle('active', state.fxOpen);
   $('btn-stage-fx')?.classList.toggle('active', state.fxOpen);
+  $('mob-btn-fx')?.classList.toggle('active', state.fxOpen);
   if (state.fxOpen && focusInput) {
     setTimeout(() => {
       const inp = $('sig-input');
@@ -1282,26 +1331,43 @@ function closePhoneModal() {
   $('phone-modal')?.classList.add('hidden');
 }
 
-// ===== Mobile Stage Size Cycle =====
-function cycleMobileStageSize() {
-  const order = ['default', 'big', 'mini'];
-  const next = order[(order.indexOf(state.mobileStageSize) + 1) % order.length];
-  state.mobileStageSize = next;
-  document.body.classList.remove('mobile-stage-big', 'mobile-stage-mini');
-  if (next === 'big') document.body.classList.add('mobile-stage-big');
-  if (next === 'mini') document.body.classList.add('mobile-stage-mini');
+// ===== Native Full-Screen Mobile 5-Tab Sheet Controller =====
+const MOB_SHEET_TITLES = {
+  reader: '📖 Livre en direct',
+  study: '🎓 Résumé & Examens',
+  chat: '💬 Parler à Hana',
+  studio: '🎚️ Voix & Livres',
+};
 
-  const btn = $('btn-mobile-stage-size');
-  if (btn) {
-    btn.textContent = next === 'big' ? '↕ Grand' : (next === 'mini' ? '↕ Mini' : '↕');
+function openMobileTab(mobTab) {
+  state.mobileActiveTab = mobTab;
+  document.body.classList.remove('mob-zen');
+  setFxPopoverOpen(false);
+
+  document.querySelectorAll('.mob-nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mobTab === mobTab);
+  });
+
+  if (mobTab === 'stage') {
+    document.body.classList.remove('mob-sheet-open', 'mob-sheet-expanded');
+    stage.setMobileSheetPeek(false);
+    return;
   }
-  setTimeout(() => window.dispatchEvent(new Event('resize')), 340);
+
+  switchTab(mobTab);
+  const titleEl = $('mob-sheet-title');
+  if (titleEl) {
+    titleEl.textContent = (mobTab === 'reader' && state.book?.title)
+      ? `📖 ${state.book.title}`
+      : (MOB_SHEET_TITLES[mobTab] || 'Hana');
+  }
+  document.body.classList.add('mob-sheet-open');
+  stage.setMobileSheetPeek(true);
 }
 
 // ===== Tab & View Switchers =====
 function switchTab(tabName) {
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
-  document.querySelectorAll('.mob-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tabName}`));
 }
 
@@ -1359,19 +1425,62 @@ async function handlePdfUpload(file) {
 
 // ===== Wire All Event Listeners =====
 function bindUI() {
-  // Desktop & Mobile Bottom Tabs
-  document.querySelectorAll('.tab-btn, .mob-nav-btn').forEach((btn) => {
+  // Desktop Tabs
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  // Character switcher
-  document.querySelectorAll('[data-model]').forEach((btn) => {
+  // Mobile 5-Tab Floating Glass Dock
+  document.querySelectorAll('.mob-nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-model]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.charName = btn.dataset.charName || 'Hana';
-      stage.loadModel(btn.dataset.model);
+      const target = btn.dataset.mobTab;
+      if (target !== 'stage' && state.mobileActiveTab === target && document.body.classList.contains('mob-sheet-open')) {
+        openMobileTab('stage');
+      } else {
+        openMobileTab(target);
+      }
     });
+  });
+
+  // Mobile Sheet Backdrop, Close, Expand & Swipe-down Gesture
+  $('mob-sheet-backdrop')?.addEventListener('click', () => openMobileTab('stage'));
+  $('btn-mob-sheet-close')?.addEventListener('click', () => openMobileTab('stage'));
+  $('btn-mob-sheet-expand')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.body.classList.toggle('mob-sheet-expanded');
+  });
+  let sheetTouchY = 0;
+  $('mob-sheet-bar')?.addEventListener('touchstart', (e) => {
+    sheetTouchY = e.touches[0]?.clientY || 0;
+  }, { passive: true });
+  $('mob-sheet-bar')?.addEventListener('touchend', (e) => {
+    const endY = e.changedTouches[0]?.clientY || 0;
+    const dy = endY - sheetTouchY;
+    if (dy > 48) {
+      openMobileTab('stage');
+    } else if (dy < -42) {
+      document.body.classList.add('mob-sheet-expanded');
+    }
+  }, { passive: true });
+
+  // Character switcher (Desktop + Mobile quick cycle)
+  const modelBtns = Array.from(document.querySelectorAll('[data-model]'));
+  const selectCharacterBtn = (btn) => {
+    modelBtns.forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.charName = btn.dataset.charName || 'Hana';
+    const mobChar = $('mob-char-label');
+    if (mobChar) mobChar.textContent = state.charName;
+    stage.loadModel(btn.dataset.model);
+  };
+  modelBtns.forEach((btn) => {
+    btn.addEventListener('click', () => selectCharacterBtn(btn));
+  });
+
+  $('mob-btn-char')?.addEventListener('click', () => {
+    const curIdx = modelBtns.findIndex((b) => b.classList.contains('active'));
+    const nextBtn = modelBtns[(curIdx + 1) % modelBtns.length];
+    if (nextBtn) selectCharacterBtn(nextBtn);
   });
 
   // Cute reaction when clicking gently (not dragging) on the 3D anime character
@@ -1383,6 +1492,10 @@ function bindUI() {
   });
   $('vrm-canvas').addEventListener('pointerup', (e) => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+      if (document.body.classList.contains('mob-zen')) {
+        document.body.classList.remove('mob-zen');
+        return;
+      }
       stage.triggerCuteReaction();
     }
   });
@@ -1393,6 +1506,8 @@ function bindUI() {
     if (!file) return;
     const url = URL.createObjectURL(file);
     state.charName = file.name.replace(/\.vrm$/i, '');
+    const mobChar = $('mob-char-label');
+    if (mobChar) mobChar.textContent = state.charName;
     document.querySelectorAll('[data-model]').forEach((b) => b.classList.remove('active'));
     stage.loadModel(url);
   });
@@ -1406,25 +1521,28 @@ function bindUI() {
     });
   });
 
-  // 3 Anime Scenery atmospheres (Matin / Sunset / Nuit)
+  // 3 Anime Scenery atmospheres + Real-Time Clock
   document.querySelectorAll('[data-scene]').forEach((btn) => {
     btn.addEventListener('click', () => setSceneTheme(btn.dataset.scene));
   });
 
-  // Visual Effects & Personal Signature Studio Popover
-  $('btn-fx-toggle')?.addEventListener('click', (e) => {
+  // Visual Effects, 24h Clock & Personal Signature Studio Popover
+  const toggleFxStudio = (e) => {
     e.stopPropagation();
     setFxPopoverOpen(!state.fxOpen);
-  });
-  $('btn-stage-fx')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setFxPopoverOpen(!state.fxOpen);
-  });
+  };
+  $('btn-fx-toggle')?.addEventListener('click', toggleFxStudio);
+  $('btn-stage-fx')?.addEventListener('click', toggleFxStudio);
+  $('mob-btn-fx')?.addEventListener('click', toggleFxStudio);
+  $('mob-status-pill')?.addEventListener('click', toggleFxStudio);
   $('btn-fx-close')?.addEventListener('click', () => setFxPopoverOpen(false));
-  $('stage-signature')?.addEventListener('click', (e) => {
+
+  const openSigEditor = (e) => {
     e.stopPropagation();
     setFxPopoverOpen(true, true);
-  });
+  };
+  $('stage-signature')?.addEventListener('click', openSigEditor);
+  $('mob-stage-signature')?.addEventListener('click', openSigEditor);
 
   document.querySelectorAll('[data-fx]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1468,13 +1586,19 @@ function bindUI() {
   document.addEventListener('click', (e) => {
     if (!state.fxOpen) return;
     const pop = $('fx-popover');
-    if (pop && !pop.contains(e.target) && !e.target.closest('#btn-fx-toggle, #btn-stage-fx, #stage-signature')) {
+    if (pop && !pop.contains(e.target) && !e.target.closest('#btn-fx-toggle, #btn-stage-fx, #stage-signature, #mob-btn-fx, #mob-status-pill, #mob-stage-signature')) {
       setFxPopoverOpen(false);
     }
   });
 
-  // Mobile stage height cycle
-  $('btn-mobile-stage-size')?.addEventListener('click', cycleMobileStageSize);
+  // Mobile Zen Pure Wallpaper Mode
+  $('mob-btn-zen')?.addEventListener('click', () => {
+    setFxPopoverOpen(false);
+    document.body.classList.add('mob-zen');
+  });
+  $('mob-btn-zen-exit')?.addEventListener('click', () => {
+    document.body.classList.remove('mob-zen');
+  });
 
   // Phone QR Code modal
   $('btn-phone-modal')?.addEventListener('click', openPhoneModal);
@@ -1493,32 +1617,42 @@ function bindUI() {
     }
   });
 
-  // Cinema Mode toggle
+  // Cinema Mode toggle (Desktop)
   $('btn-cinema').addEventListener('click', () => {
     state.cinemaMode = !state.cinemaMode;
     $('app-shell').classList.toggle('cinema-mode', state.cinemaMode);
     $('btn-cinema').classList.toggle('active', state.cinemaMode);
   });
 
-  // Cozy Lo-Fi Anime Study Ambience toggle
-  $('btn-ambient').addEventListener('click', () => {
+  // Cozy Lo-Fi Anime Study Ambience toggle (Desktop + Mobile Rail)
+  const toggleLofi = () => {
     const on = ambientAudio.toggle();
-    $('btn-ambient').classList.toggle('active', on);
-    $('btn-ambient').textContent = on ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
+    $('btn-ambient')?.classList.toggle('active', on);
+    if ($('btn-ambient')) $('btn-ambient').textContent = on ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
+    $('mob-btn-lofi')?.classList.toggle('active', on);
     showToast(on ? 'Ambiance musicale douce activée 🎵' : 'Ambiance musicale coupée');
-  });
+  };
+  $('btn-ambient')?.addEventListener('click', toggleLofi);
+  $('mob-btn-lofi')?.addEventListener('click', toggleLofi);
 
-  // Playback buttons
+  // Playback buttons (Desktop + Mobile Floating Capsule)
   $('btn-play').addEventListener('click', togglePlayPause);
   $('btn-prev').addEventListener('click', () => startReadingFrom(Math.max(0, state.currentIndex - 1)));
   $('btn-next').addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
   $('btn-stop').addEventListener('click', stopAllSpeech);
+
+  $('mob-btn-play')?.addEventListener('click', togglePlayPause);
+  $('mob-btn-prev')?.addEventListener('click', () => startReadingFrom(Math.max(0, state.currentIndex - 1)));
+  $('mob-btn-next')?.addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
+  $('mob-btn-mic')?.addEventListener('click', toggleMicrophone);
+  $('mob-btn-summary')?.addEventListener('click', startFullAudioSummary);
 
   // Keyboard shortcuts (Space = Play/Pause, Left/Right = Prev/Next line, Escape = close overlays)
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       setFxPopoverOpen(false);
       closePhoneModal();
+      document.body.classList.remove('mob-zen');
       return;
     }
     const tag = (e.target?.tagName || '').toLowerCase();
@@ -1533,8 +1667,8 @@ function bindUI() {
     }
   });
 
-  // Scrubber
-  $('book-scrubber').addEventListener('change', (e) => {
+  // Scrubber (Desktop + Mobile hairline bar)
+  const onScrub = (e) => {
     const idx = Number(e.target.value);
     state.currentIndex = idx;
     updateProgressUI(idx);
@@ -1544,10 +1678,12 @@ function bindUI() {
     } else {
       highlightActiveSegment(idx, []);
     }
-  });
+  };
+  $('book-scrubber').addEventListener('change', onScrub);
+  $('mob-scrubber')?.addEventListener('change', onScrub);
 
-  // Speed quick cycle
-  $('btn-speed-cycle').addEventListener('click', () => {
+  // Speed quick cycle (Desktop + Mobile Capsule)
+  const cycleSpeed = () => {
     const cur = tts.settings.rate;
     const nextIdx = (SPEED_STEPS.findIndex((s) => Math.abs(s - cur) < 0.04) + 1) % SPEED_STEPS.length;
     const nextRate = SPEED_STEPS[nextIdx];
@@ -1555,8 +1691,11 @@ function bindUI() {
     $('slider-rate').value = nextRate;
     $('val-rate').textContent = `${nextRate.toFixed(2)}×`;
     $('btn-speed-cycle').textContent = `${nextRate}×`;
+    if ($('mob-btn-speed')) $('mob-btn-speed').textContent = `${nextRate}×`;
     showToast(`Vitesse : ${nextRate}×`);
-  });
+  };
+  $('btn-speed-cycle').addEventListener('click', cycleSpeed);
+  $('mob-btn-speed')?.addEventListener('click', cycleSpeed);
 
   // Subtitles controls
   const toggleSubs = () => {
@@ -1661,6 +1800,7 @@ function bindUI() {
     tts.updateSettings({ rate: val });
     $('val-rate').textContent = `${val.toFixed(2)}×`;
     $('btn-speed-cycle').textContent = `${val.toFixed(1)}×`;
+    if ($('mob-btn-speed')) $('mob-btn-speed').textContent = `${val.toFixed(1)}×`;
   });
   $('slider-pitch').addEventListener('input', (e) => {
     const val = parseInt(e.target.value, 10);
