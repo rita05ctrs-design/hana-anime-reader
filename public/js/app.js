@@ -1250,13 +1250,16 @@ async function openPhoneModal() {
   urlEl.textContent = 'Détection de l’adresse Wi-Fi…';
 
   let url = window.location.origin;
-  try {
-    const res = await fetch('/api/network-info');
-    if (res.ok) {
-      const info = await res.json();
-      if (info.lan_url) url = info.lan_url;
-    }
-  } catch {}
+  const isLocalHost = ['localhost', '127.0.0.1', '0.0.0.0'].includes(window.location.hostname);
+  if (isLocalHost) {
+    try {
+      const res = await fetch('/api/network-info');
+      if (res.ok) {
+        const info = await res.json();
+        if (info.lan_url) url = info.lan_url;
+      }
+    } catch {}
+  }
 
   state.lanUrl = url;
   urlEl.textContent = url;

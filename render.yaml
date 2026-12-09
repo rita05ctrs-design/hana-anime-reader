@@ -5,3 +5,7 @@ services:
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/books
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
