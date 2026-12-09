@@ -1,53 +1,65 @@
 export const VOICE_PRESETS = [
   {
-    id: 'hana-anime',
-    label: 'Hana · Anime Douce & Naturelle',
-    voice: 'fr-FR-VivienneMultilingualNeural',
-    basePitch: 12,
-    desc: 'Voix douce, expressive et lumineuse façon héroïne d’anime (Recommandée)',
-  },
-  {
-    id: 'yuki-kawaii',
-    label: 'Yuki · Anime Enjouée & Pétillante',
-    voice: 'fr-FR-DeniseNeural',
-    basePitch: 18,
-    desc: 'Timbre vif, jeune et enthousiaste avec une pointe malicieuse',
-  },
-  {
-    id: 'sora-tendre',
-    label: 'Sora · Anime Calme & Tendre',
-    voice: 'fr-BE-CharlineNeural',
-    basePitch: 14,
-    desc: 'Voix apaisante et chaleureuse, idéale pour les longues lectures',
-  },
-  {
-    id: 'aoi-claire',
-    label: 'Aoi · Anime Claire & Posée',
-    voice: 'fr-CH-ArianeNeural',
-    basePitch: 15,
-    desc: 'Articulation cristalline et naturelle, zéro erreur de diction',
-  },
-  {
-    id: 'mika-narratrice',
-    label: 'Mika · Narratrice Studio',
-    voice: 'fr-FR-YvetteNeural',
-    basePitch: 10,
-    desc: 'Voix narrative élégante et fluide, parfaite pour les résumés',
-  },
-  {
-    id: 'studio-naturel',
-    label: 'Claire · Naturelle Sans Pitch',
-    voice: 'fr-FR-VivienneMultilingualNeural',
+    id: 'hana-eloise',
+    label: 'Hana · Anime Naturelle (Éloïse)',
+    voice: 'fr-FR-EloiseNeural',
     basePitch: 0,
-    desc: 'Voix française studio 100 % naturelle sans rehaussement anime',
+    baseRateBoost: 4,
+    badge: 'Recommandée',
+    desc: 'Vraie voix jeune, vive et expressive façon héroïne d’anime — 100 % française, zéro effet robotique',
+  },
+  {
+    id: 'shino-charline',
+    label: 'Shino · Douce & Pétillante',
+    voice: 'fr-BE-CharlineNeural',
+    basePitch: 2,
+    baseRateBoost: 4,
+    badge: 'Naturelle',
+    desc: 'Timbre doux, souriant et lumineux avec une diction française irréprochable',
+  },
+  {
+    id: 'yui-ariane',
+    label: 'Yui · Veloutée & Claire',
+    voice: 'fr-CH-ArianeNeural',
+    basePitch: 0,
+    baseRateBoost: 3,
+    badge: 'Apaisante',
+    desc: 'Voix fluide, posée et chaleureuse, idéale pour écouter toute la pièce sans fatigue',
+  },
+  {
+    id: 'ava-expressive',
+    label: 'Ava HD · Doublage Expressif',
+    voice: 'en-US-AvaMultilingualNeural',
+    basePitch: 0,
+    baseRateBoost: 3,
+    badge: 'HD Gen-3',
+    desc: 'Voix neuronale nouvelle génération ultra-vivante et très expressive pour les longs récits',
+  },
+  {
+    id: 'emma-cheerful',
+    label: 'Emma HD · Enjouée & Vivante',
+    voice: 'en-US-EmmaMultilingualNeural',
+    basePitch: 0,
+    baseRateBoost: 4,
+    badge: 'HD Gen-3',
+    desc: 'Intonation enthousiaste et naturelle façon doublage animé moderne',
+  },
+  {
+    id: 'sora-sylvie',
+    label: 'Sora · Dynamique & Chaleureuse',
+    voice: 'fr-CA-SylvieNeural',
+    basePitch: 0,
+    baseRateBoost: 3,
+    badge: 'Spontanée',
+    desc: 'Voix dynamique et attachante pour donner du rythme aux dialogues',
   },
 ];
 
 const CAST_VOICE_MAP = {
-  'VÉRONIQUE': { voice: 'fr-FR-VivienneMultilingualNeural', pitch: 6 },
-  'ANNETTE':   { voice: 'fr-CH-ArianeNeural', pitch: 10 },
-  'MICHEL':    { voice: 'fr-FR-YvesNeural', pitch: -2 },
-  'ALAIN':     { voice: 'fr-BE-GerardNeural', pitch: -4 },
+  'VÉRONIQUE': { voice: 'fr-CH-ArianeNeural', pitch: 0 },
+  'ANNETTE':   { voice: 'fr-BE-CharlineNeural', pitch: 2 },
+  'MICHEL':    { voice: 'fr-FR-YvesNeural', pitch: 0 },
+  'ALAIN':     { voice: 'fr-BE-GerardNeural', pitch: -1 },
 };
 
 export class NeuralTTSPlayer {
@@ -59,12 +71,14 @@ export class NeuralTTSPlayer {
     this.onError = opts.onError || (() => {});
 
     this.settings = {
-      presetId: 'hana-anime',
-      rate: 1.0,          // 0.60 .. 1.80
-      pitchOffset: 0,     // -15 .. +20 Hz added on top of preset basePitch
+      presetId: 'hana-eloise',
+      rate: 1.0,            // 0.65 .. 1.65
+      pitchOffset: 0,       // -10 .. +12 Hz (gentle range to keep zero metallic artifacts)
       volume: 0.95,
-      castMode: false,    // Distinct voices per play character
+      castMode: false,
       readStageDirections: true,
+      dynamicProsody: true, // Subtle animated intonation per punctuation
+      studioWarmth: true,   // Warm anime studio EQ chain
     };
 
     this.audio = new Audio();
@@ -74,9 +88,12 @@ export class NeuralTTSPlayer {
     this.audioCtx = null;
     this.analyser = null;
     this.sourceNode = null;
+    this.eqLow = null;
+    this.eqMid = null;
+    this.eqHigh = null;
     this.freqData = null;
 
-    this.cache = new Map();       // cacheKey -> Promise<{ audioUrl, words }>
+    this.cache = new Map();
     this.activeWords = [];
     this.lastWordIdx = -1;
     this.playing = false;
@@ -110,32 +127,71 @@ export class NeuralTTSPlayer {
   updateSettings(partial) {
     Object.assign(this.settings, partial);
     this.audio.volume = this.settings.volume;
-    // Update live playbackRate immediately if user adjusts speed slider mid-sentence!
-    if (partial.rate !== undefined && this.playing) {
-      // Because audio is synthesized at a given rate, smooth real-time playback adjustment works immediately
-      // while future lines synthesize at the new native rate.
+    this._applyStudioEQ();
+  }
+
+  _applyStudioEQ() {
+    if (!this.eqLow || !this.eqMid || !this.eqHigh) return;
+    if (this.settings.studioWarmth) {
+      this.eqLow.gain.value = 2.2;
+      this.eqMid.gain.value = 1.6;
+      this.eqHigh.gain.value = -3.4; // Smooths out synthetic TTS sibilance
+    } else {
+      this.eqLow.gain.value = 0;
+      this.eqMid.gain.value = 0;
+      this.eqHigh.gain.value = 0;
     }
   }
 
-  _resolveVoiceParams(speaker, isNarration = false) {
+  _computeProsody(text, isNarration) {
+    if (!this.settings.dynamicProsody) return { rateDelta: 0, pitchDelta: 0 };
+    const t = (text || '').trim();
+    const low = t.toLowerCase();
+    if (isNarration && /silence|flottement|temps|long/.test(low)) {
+      return { rateDelta: -6, pitchDelta: -1 };
+    }
+    if (isNarration) {
+      return { rateDelta: -2, pitchDelta: 0 };
+    }
+    if (/!/.test(t) && /merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi/.test(low)) {
+      return { rateDelta: 6, pitchDelta: 2 };
+    }
+    if (/!/.test(t)) {
+      return { rateDelta: 4, pitchDelta: 2 };
+    }
+    if (/\?/.test(t)) {
+      return { rateDelta: 2, pitchDelta: 2 };
+    }
+    if (/pleure|triste|pauvre|désolé|malheur/.test(low)) {
+      return { rateDelta: -5, pitchDelta: -1 };
+    }
+    return { rateDelta: 0, pitchDelta: 0 };
+  }
+
+  _resolveVoiceParams(text, speaker, isNarration = false) {
     const preset = this.getPreset();
     let voice = preset.voice;
-    let pitchHz = preset.basePitch + this.settings.pitchOffset;
+    let pitchHz = (preset.basePitch || 0) + this.settings.pitchOffset;
+    let ratePct = Math.round((this.settings.rate - 1.0) * 100) + (preset.baseRateBoost || 0);
 
     if (this.settings.castMode && !isNarration && speaker) {
       const upper = speaker.toUpperCase();
       for (const [key, cfg] of Object.entries(CAST_VOICE_MAP)) {
         if (upper.includes(key)) {
           voice = cfg.voice;
-          pitchHz = cfg.pitch + Math.round(this.settings.pitchOffset * 0.4);
+          pitchHz = cfg.pitch + Math.round(this.settings.pitchOffset * 0.35);
           break;
         }
       }
     }
 
-    const ratePct = Math.round((this.settings.rate - 1.0) * 100);
-    const rateStr = `${ratePct >= 0 ? '+' : ''}${Math.max(-45, Math.min(80, ratePct))}%`;
-    const pitchClamped = Math.max(-20, Math.min(35, Math.round(pitchHz)));
+    const prosody = this._computeProsody(text, isNarration);
+    ratePct += prosody.rateDelta;
+    pitchHz += prosody.pitchDelta;
+
+    const rateClamped = Math.max(-40, Math.min(75, Math.round(ratePct)));
+    const pitchClamped = Math.max(-15, Math.min(16, Math.round(pitchHz)));
+    const rateStr = `${rateClamped >= 0 ? '+' : ''}${rateClamped}%`;
     const pitchStr = `${pitchClamped >= 0 ? '+' : ''}${pitchClamped}Hz`;
     return { voice, rateStr, pitchStr };
   }
@@ -147,7 +203,7 @@ export class NeuralTTSPlayer {
   async fetchTTS(text, speaker = null, isNarration = false) {
     const clean = (text || '').trim();
     if (!clean) return null;
-    const { voice, rateStr, pitchStr } = this._resolveVoiceParams(speaker, isNarration);
+    const { voice, rateStr, pitchStr } = this._resolveVoiceParams(clean, speaker, isNarration);
     const key = this._cacheKey(clean, voice, rateStr, pitchStr);
 
     if (this.cache.has(key)) {
@@ -175,8 +231,7 @@ export class NeuralTTSPlayer {
     })();
 
     this.cache.set(key, promise);
-    // Prevent unbounded memory growth
-    if (this.cache.size > 40) {
+    if (this.cache.size > 48) {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
     }
@@ -200,15 +255,45 @@ export class NeuralTTSPlayer {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       this.audioCtx = new AC();
+      this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
+
+      // Warm Japanese anime studio mastering chain (removes synthetic metallic fizz!)
+      this.eqLow = this.audioCtx.createBiquadFilter();
+      this.eqLow.type = 'lowshelf';
+      this.eqLow.frequency.value = 215;
+
+      this.eqMid = this.audioCtx.createBiquadFilter();
+      this.eqMid.type = 'peaking';
+      this.eqMid.frequency.value = 3050;
+      this.eqMid.Q.value = 1.1;
+
+      this.eqHigh = this.audioCtx.createBiquadFilter();
+      this.eqHigh.type = 'highshelf';
+      this.eqHigh.frequency.value = 7000;
+
+      const comp = this.audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.knee.value = 18;
+      comp.ratio.value = 3;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.16;
+
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.65;
-      this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
-      this.sourceNode.connect(this.analyser);
-      this.analyser.connect(this.audioCtx.destination);
+      this.analyser.smoothingTimeConstant = 0.62;
+
+      this.sourceNode
+        .connect(this.eqLow)
+        .connect(this.eqMid)
+        .connect(this.eqHigh)
+        .connect(comp)
+        .connect(this.analyser)
+        .connect(this.audioCtx.destination);
+
+      this._applyStudioEQ();
       this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
     } catch (e) {
-      console.warn('WebAudio analyser unavailable, using timeline lip-sync:', e);
+      console.warn('WebAudio studio chain unavailable:', e);
     }
   }
 
@@ -218,7 +303,6 @@ export class NeuralTTSPlayer {
       if (token !== this._playToken || !this.playing) return;
       this._raf = requestAnimationFrame(tick);
 
-      // 1. Live audio level for VRM mouth openness
       let level = 0;
       if (this.analyser && this.freqData && !this.audio.paused) {
         this.analyser.getByteTimeDomainData(this.freqData);
@@ -228,11 +312,10 @@ export class NeuralTTSPlayer {
           sum += v * v;
         }
         const rms = Math.sqrt(sum / this.freqData.length);
-        level = Math.min(1, rms * 4.2);
+        level = Math.min(1, rms * 4.4);
       }
       this.onAudioLevel(level);
 
-      // 2. Exact WordBoundary karaoke tracking
       const t = this.audio.currentTime;
       if (this.activeWords.length > 0) {
         let idx = -1;
@@ -306,10 +389,10 @@ export class NeuralTTSPlayer {
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'fr-FR';
     utter.rate = this.settings.rate;
-    utter.pitch = 1.12;
+    utter.pitch = 1.05;
     utter.volume = this.settings.volume;
     const voices = window.speechSynthesis.getVoices();
-    const fr = voices.find((v) => v.lang.startsWith('fr') && /natural|google|denise|amélie|audrey/i.test(v.name))
+    const fr = voices.find((v) => v.lang.startsWith('fr') && /natural|online|google|eloise|denise|amélie/i.test(v.name))
       || voices.find((v) => v.lang.startsWith('fr'));
     if (fr) utter.voice = fr;
 
@@ -379,6 +462,83 @@ export class NeuralTTSPlayer {
     if (!silent) {
       this.activeWords = [];
       this.lastWordIdx = -1;
+    }
+  }
+}
+
+// Cozy Anime Lo-Fi Study Chords (100% Web Audio, zero external files)
+export class AmbientStudyAudio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.enabled = false;
+    this._timer = null;
+    this._step = 0;
+    // Dreamy Makoto-Shinkai / anime lo-fi progression: Fmaj7 -> Em7 -> Dm9 -> Cmaj7
+    this.chords = [
+      [174.61, 220.00, 261.63, 329.63],
+      [164.81, 196.00, 246.94, 293.66],
+      [146.83, 220.00, 261.63, 329.63],
+      [130.81, 196.00, 246.94, 329.63],
+    ];
+  }
+
+  toggle() {
+    if (this.enabled) {
+      this.stop();
+      return false;
+    }
+    this.start();
+    return true;
+  }
+
+  start() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!this.ctx) {
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.0001;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 780;
+      this.master.connect(lp).connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.enabled = true;
+    const now = this.ctx.currentTime;
+    this.master.gain.cancelScheduledValues(now);
+    this.master.gain.linearRampToValueAtTime(0.055, now + 0.9);
+    this._playChord();
+    this._timer = setInterval(() => this._playChord(), 4200);
+  }
+
+  _playChord() {
+    if (!this.enabled || !this.ctx) return;
+    const freqs = this.chords[this._step % this.chords.length];
+    this._step++;
+    const now = this.ctx.currentTime;
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, now + idx * 0.06);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.16, now + 0.45 + idx * 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 4.0);
+      osc.connect(g).connect(this.master);
+      osc.start(now + idx * 0.06);
+      osc.stop(now + 4.15);
+    });
+  }
+
+  stop() {
+    this.enabled = false;
+    clearInterval(this._timer);
+    if (this.ctx && this.master) {
+      const now = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.linearRampToValueAtTime(0.0001, now + 0.4);
     }
   }
 }

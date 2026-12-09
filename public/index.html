@@ -4,8 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hana · Lectrice Anime 3D — Le Dieu du carnage (Yasmina Reza)</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D64D6B'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Compagne anime 3D interactive qui lit Le Dieu du carnage de Yasmina Reza et tes livres PDF avec une voix naturelle, sous-titres synchronisés, résumés d'examen et discussion vocale." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D94B6A'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Compagne anime 3D interactive dans une bibliothèque illustrée qui lit Le Dieu du carnage de Yasmina Reza et tes livres PDF avec une voix animée naturelle, sous-titres synchronisés, résumés d'examen et discussion vocale." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
   <script type="importmap">
     {
@@ -34,21 +37,24 @@
     </div>
 
     <div class="topbar-actions">
+      <button id="btn-ambient" class="btn-pill" title="Musique douce Lo-Fi d’ambiance">🎵 Lo-Fi</button>
+      <button id="btn-cinema" class="btn-pill" title="Agrandir la scène anime 3D">⛶ Cinéma</button>
       <button id="btn-quick-upload" class="btn-pill" title="Importer un autre livre PDF">📄 + PDF</button>
-      <button id="btn-theme-toggle" class="btn-pill" title="Mode Jour / Soirée">🌙 Soirée</button>
       <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">✨ Résumé vocal</button>
     </div>
   </header>
 
-  <main class="app-shell">
-    <!-- LEFT: 3D ANIME STAGE + SUBTITLES + PLAYBACK DOCK -->
+  <main class="app-shell" id="app-shell">
+    <!-- LEFT: 3D ANIME STAGE + PAINTERLY SCENERY + SUBTITLES + PLAYBACK DOCK -->
     <section class="stage-column" aria-label="Personnage Anime 3D">
       <div class="stage-viewport" id="stage-viewport">
+        <div class="stage-bg-layer" id="stage-bg-layer" aria-hidden="true"></div>
+        <div class="stage-vignette" aria-hidden="true"></div>
         <canvas id="vrm-canvas"></canvas>
 
         <div class="vrm-loader" id="vrm-loader">
           <div class="spinner"></div>
-          <div id="vrm-loader-text" style="font-weight:600;font-size:13px;">Préparation d'Hana en 3D…</div>
+          <div id="vrm-loader-text" style="font-weight:700;font-size:13.5px;">Préparation d'Hana en 3D…</div>
         </div>
 
         <div class="stage-hud-top">
@@ -71,11 +77,23 @@
           </div>
         </div>
 
-        <!-- Cinema Anime Subtitles -->
+        <!-- Anime Scenery Switcher -->
+        <div class="stage-hud-mid" role="group" aria-label="Décor anime">
+          <button class="hud-chip active" data-scene="day" id="scene-day" title="Bibliothèque ensoleillée Sakura">🌸 Matin</button>
+          <button class="hud-chip" data-scene="sunset" id="scene-sunset" title="Classe au coucher du soleil">🌇 Sunset</button>
+          <button class="hud-chip" data-scene="night" id="scene-night" title="Bibliothèque étoilée de nuit">🌙 Nuit</button>
+        </div>
+
+        <!-- Visual Novel Cinema Subtitles -->
         <div class="subtitle-overlay" id="subtitle-overlay">
           <div class="subtitle-box">
             <div class="subtitle-meta">
-              <span class="subtitle-speaker" id="subtitle-speaker">HANA · PRÊTE</span>
+              <div class="subtitle-speaker-wrap">
+                <span class="subtitle-speaker" id="subtitle-speaker">HANA · PRÊTE</span>
+                <span class="voice-wave" id="voice-wave" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </span>
+              </div>
               <div class="subtitle-controls">
                 <button class="sub-mini-btn" id="btn-sub-smaller" title="Réduire les sous-titres">A-</button>
                 <button class="sub-mini-btn" id="btn-sub-larger" title="Agrandir les sous-titres">A+</button>
@@ -83,7 +101,7 @@
               </div>
             </div>
             <div class="subtitle-text" id="subtitle-text">
-              Coucou ! Clique sur <strong>Lire</strong> ou sur n’importe quelle réplique du livre à droite pour qu’on lise <em>Le Dieu du carnage</em> ensemble ✨
+              Coucou ! Clique sur <strong>Lire le livre</strong> ou sur n’importe quelle réplique à droite pour qu’on lise <em>Le Dieu du carnage</em> ensemble ✨
             </div>
           </div>
         </div>
@@ -100,12 +118,12 @@
         </div>
         <div class="transport-buttons">
           <div class="transport-main">
-            <button id="btn-prev" class="icon-btn" title="Réplique précédente">⏮</button>
-            <button id="btn-play" class="play-btn" title="Lire / Pause">
+            <button id="btn-prev" class="icon-btn" title="Réplique précédente (←)">⏮</button>
+            <button id="btn-play" class="play-btn" title="Lire / Pause (Espace)">
               <span id="play-icon">▶</span>
               <span id="play-label">Lire le livre</span>
             </button>
-            <button id="btn-next" class="icon-btn" title="Réplique suivante">⏭</button>
+            <button id="btn-next" class="icon-btn" title="Réplique suivante (→)">⏭</button>
             <button id="btn-stop" class="icon-btn" title="Arrêter">⏹</button>
           </div>
 
@@ -197,8 +215,8 @@
       <div class="tab-panel" id="panel-studio">
         <div class="studio-scroll">
           <section class="studio-section">
-            <h3>🎙️ Personnalisation de la voix d’Hana</h3>
-            <p class="muted">Voix neuronales françaises naturelles (zéro voix robotique) avec synchronisation labiale 3D et sous-titres mot à mot.</p>
+            <h3>🎙️ Studio Vocal Anime (Naturel &amp; Sans Effet Robotique)</h3>
+            <p class="muted">Vraie voix neuronale jeune et expressive (Éloïse) sans déformation artificielle, enrichie d’un filtre studio chaud et d’une intonation vivante selon la ponctuation.</p>
 
             <div class="voice-grid" id="voice-grid"></div>
 
@@ -208,15 +226,15 @@
                   <span>Vitesse de lecture</span>
                   <span id="val-rate">1.00×</span>
                 </label>
-                <input type="range" id="slider-rate" min="0.60" max="1.75" step="0.05" value="1.00" />
+                <input type="range" id="slider-rate" min="0.65" max="1.65" step="0.05" value="1.00" />
               </div>
 
               <div class="slider-field">
                 <label for="slider-pitch">
-                  <span>Tonalité anime (Pitch)</span>
+                  <span>Nuance de tonalité</span>
                   <span id="val-pitch">+0 Hz</span>
                 </label>
-                <input type="range" id="slider-pitch" min="-15" max="20" step="1" value="0" />
+                <input type="range" id="slider-pitch" min="-8" max="10" step="1" value="0" />
               </div>
 
               <div class="slider-field">
@@ -230,12 +248,20 @@
 
             <div class="toggle-row">
               <label class="toggle-label">
+                <input type="checkbox" id="chk-prosody" checked />
+                <span>Intonation animée dynamique (! / ?)</span>
+              </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-warmth" checked />
+                <span>Chaleur Studio Anime (EQ anti-robot)</span>
+              </label>
+              <label class="toggle-label">
                 <input type="checkbox" id="chk-cast-mode" />
-                <span>Mode Théâtre 4 acteurs (voix distincte pour Véronique, Michel, Annette, Alain)</span>
+                <span>Mode Théâtre 4 acteurs</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-stage-dir" checked />
-                <span>Lire les didascalies (indications scéniques)</span>
+                <span>Lire les didascalies</span>
               </label>
               <button id="btn-test-voice" class="btn-pill primary" style="margin-left:auto;">🔊 Tester la voix</button>
             </div>
@@ -247,9 +273,9 @@
 
             <div class="dropzone" id="pdf-dropzone">
               <input type="file" id="pdf-upload-input" accept=".pdf" hidden />
-              <div style="font-size:26px;margin-bottom:6px;">📖</div>
-              <div style="font-weight:700;margin-bottom:4px;">Glisse un PDF ici ou clique pour choisir un livre</div>
-              <div id="upload-status" style="font-size:12px;color:var(--ink-muted);">Formats acceptés : PDF texte ou PDF scanné (jusqu’à 30 Mo)</div>
+              <div style="font-size:28px;margin-bottom:6px;">📖</div>
+              <div style="font-weight:800;margin-bottom:4px;">Glisse un PDF ici ou clique pour choisir un livre</div>
+              <div id="upload-status" style="font-size:12px;color:var(--ink-muted);">Formats acceptés : PDF texte ou PDF scanné (jusqu’à 35 Mo)</div>
             </div>
 
             <div class="book-list" id="book-list"></div>

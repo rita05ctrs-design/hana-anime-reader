@@ -1,5 +1,5 @@
 import { AnimeVRMStage } from './vrm-stage.js';
-import { NeuralTTSPlayer, VOICE_PRESETS } from './tts-player.js';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
@@ -19,8 +19,11 @@ const state = {
   charName: 'Hana',
   lastPdfKey: '',
   currentPdfPageIdx: 0,
-  nightMode: false,
+  sceneTheme: 'day', // 'day' | 'sunset' | 'night'
+  cinemaMode: false,
 };
+
+const ambientAudio = new AmbientStudyAudio();
 
 // ===== DOM Helpers =====
 const $ = (id) => document.getElementById(id);
@@ -95,6 +98,7 @@ const stage = new AnimeVRMStage($('vrm-canvas'), {
 const tts = new NeuralTTSPlayer({
   onStart: (meta, words) => {
     stage.setSpeaking(true, !!meta.isBookLine);
+    $('voice-wave')?.classList.add('active');
     const { emo, val } = detectEmotion(meta.displayText || meta.text, meta.speaker);
     stage.setEmotion(emo, val);
     setStatus(meta.isBookLine ? 'En lecture…' : 'Parle…', 'speaking');
@@ -116,6 +120,7 @@ const tts = new NeuralTTSPlayer({
   onEnd: (meta, hadError) => {
     stage.setSpeaking(false, false);
     stage.setCurrentWord('');
+    $('voice-wave')?.classList.remove('active');
     if (!hadError && state.isReadingBook && meta && meta.isBookLine) {
       advanceBookReading();
       return;
@@ -238,10 +243,10 @@ function renderBookSegments(filterQuery = '') {
   const htmlParts = [];
 
   htmlParts.push(`
-    <header style="margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--border);">
-      <div style="font-size:11.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent);margin-bottom:4px;">Lecture synchronisée en temps réel</div>
-      <h2 style="margin:0 0 4px;font-family:var(--font-serif);font-size:24px;">${escapeHtml(state.book.title)}</h2>
-      <div style="font-size:13px;color:var(--ink-muted);">${escapeHtml(state.book.author || '')} · Clique sur n’importe quelle réplique pour que ${escapeHtml(state.charName)} commence à lire ici</div>
+    <header class="book-cover-banner">
+      <div class="book-cover-kicker">Lecture synchronisée en temps réel · ${state.book.segments.length} répliques</div>
+      <h2 class="book-cover-title">${escapeHtml(state.book.title)}</h2>
+      <div class="book-cover-meta">${escapeHtml(state.book.author || '')} · Clique sur n’importe quelle réplique pour que ${escapeHtml(state.charName)} lise ici</div>
     </header>
   `);
 
@@ -477,6 +482,7 @@ function stopAllSpeech() {
   state.summaryQueue = [];
   tts.stop();
   stage.setSpeaking(false, false);
+  $('voice-wave')?.classList.remove('active');
   setStatus('Prête à lire', 'idle');
   updatePlayButtonUI();
 }
@@ -485,6 +491,7 @@ function togglePlayPause() {
   if (tts.playing && !tts.paused) {
     tts.pause();
     stage.setSpeaking(false, false);
+    $('voice-wave')?.classList.remove('active');
     setStatus('En pause', 'idle');
     updatePlayButtonUI();
     return;
@@ -492,6 +499,7 @@ function togglePlayPause() {
   if (tts.paused) {
     tts.resume();
     stage.setSpeaking(true, state.isReadingBook);
+    $('voice-wave')?.classList.add('active');
     setStatus(state.isReadingBook ? 'En lecture…' : 'Parle…', 'speaking');
     updatePlayButtonUI();
     return;
@@ -981,7 +989,10 @@ function renderVoiceStudio() {
   const grid = $('voice-grid');
   grid.innerHTML = VOICE_PRESETS.map((p) => `
     <button type="button" class="voice-card ${tts.settings.presetId === p.id ? 'active' : ''}" data-preset="${p.id}">
-      <div class="voice-card-title">${escapeHtml(p.label)}</div>
+      <div class="voice-card-top">
+        <div class="voice-card-title">${escapeHtml(p.label)}</div>
+        ${p.badge ? `<span class="voice-badge">${escapeHtml(p.badge)}</span>` : ''}
+      </div>
       <div class="voice-card-desc">${escapeHtml(p.desc)}</div>
     </button>
   `).join('');
@@ -990,9 +1001,20 @@ function renderVoiceStudio() {
     card.addEventListener('click', () => {
       tts.updateSettings({ presetId: card.dataset.preset });
       renderVoiceStudio();
-      showToast(`Voix sélectionnée : ${tts.getPreset().label}`);
+      showToast(`Voix activée : ${tts.getPreset().label}`);
     });
   });
+}
+
+function setSceneTheme(theme) {
+  state.sceneTheme = theme;
+  document.body.classList.remove('sunset', 'night');
+  if (theme === 'sunset') document.body.classList.add('sunset');
+  if (theme === 'night') document.body.classList.add('night');
+  document.querySelectorAll('[data-scene]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.scene === theme);
+  });
+  stage.setSceneTheme(theme);
 }
 
 // ===== Tab & View Switchers =====
@@ -1070,6 +1092,19 @@ function bindUI() {
     });
   });
 
+  // Cute reaction when clicking gently (not dragging) on the 3D anime character
+  let downX = 0;
+  let downY = 0;
+  $('vrm-canvas').addEventListener('pointerdown', (e) => {
+    downX = e.clientX;
+    downY = e.clientY;
+  });
+  $('vrm-canvas').addEventListener('pointerup', (e) => {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+      stage.triggerCuteReaction();
+    }
+  });
+
   // Custom .vrm upload
   $('vrm-file-input').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
@@ -1089,11 +1124,45 @@ function bindUI() {
     });
   });
 
+  // 3 Anime Scenery atmospheres (Matin / Sunset / Nuit)
+  document.querySelectorAll('[data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => setSceneTheme(btn.dataset.scene));
+  });
+
+  // Cinema Mode toggle
+  $('btn-cinema').addEventListener('click', () => {
+    state.cinemaMode = !state.cinemaMode;
+    $('app-shell').classList.toggle('cinema-mode', state.cinemaMode);
+    $('btn-cinema').classList.toggle('active', state.cinemaMode);
+  });
+
+  // Cozy Lo-Fi Anime Study Ambience toggle
+  $('btn-ambient').addEventListener('click', () => {
+    const on = ambientAudio.toggle();
+    $('btn-ambient').classList.toggle('active', on);
+    $('btn-ambient').textContent = on ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
+    showToast(on ? 'Ambiance musicale douce activée 🎵' : 'Ambiance musicale coupée');
+  });
+
   // Playback buttons
   $('btn-play').addEventListener('click', togglePlayPause);
   $('btn-prev').addEventListener('click', () => startReadingFrom(Math.max(0, state.currentIndex - 1)));
   $('btn-next').addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
   $('btn-stop').addEventListener('click', stopAllSpeech);
+
+  // Keyboard shortcuts (Space = Play/Pause, Left/Right = Prev/Next line)
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlayPause();
+    } else if (e.code === 'ArrowRight') {
+      startReadingFrom(state.currentIndex + 1);
+    } else if (e.code === 'ArrowLeft') {
+      startReadingFrom(Math.max(0, state.currentIndex - 1));
+    }
+  });
 
   // Scrubber
   $('book-scrubber').addEventListener('change', (e) => {
@@ -1148,14 +1217,6 @@ function bindUI() {
     setTimeout(() => $('pdf-upload-input').click(), 120);
   });
   $('btn-quick-summary-audio').addEventListener('click', startFullAudioSummary);
-
-  // Theme toggle
-  $('btn-theme-toggle').addEventListener('click', () => {
-    state.nightMode = !state.nightMode;
-    document.body.classList.toggle('night', state.nightMode);
-    stage.setNightMode(state.nightMode);
-    $('btn-theme-toggle').textContent = state.nightMode ? '☀️ Jour' : '🌙 Soirée';
-  });
 
   // Book select
   $('book-select').addEventListener('change', (e) => openBook(e.target.value));
@@ -1242,6 +1303,12 @@ function bindUI() {
     tts.updateSettings({ volume: val });
     $('val-volume').textContent = `${Math.round(val * 100)}%`;
   });
+  $('chk-prosody').addEventListener('change', (e) => {
+    tts.updateSettings({ dynamicProsody: e.target.checked });
+  });
+  $('chk-warmth').addEventListener('change', (e) => {
+    tts.updateSettings({ studioWarmth: e.target.checked });
+  });
   $('chk-cast-mode').addEventListener('change', (e) => {
     tts.updateSettings({ castMode: e.target.checked });
     showToast(e.target.checked ? 'Mode 4 Acteurs activé !' : `Voix unique de ${state.charName} activée`);
@@ -1251,7 +1318,7 @@ function bindUI() {
   });
   $('btn-test-voice').addEventListener('click', () => {
     speakStandalone(
-      `Coucou ! Je suis ${state.charName}. Ma voix te convient à cette vitesse ? On peut lire Le Dieu du carnage ensemble quand tu veux !`,
+      `Coucou ! Je suis ${state.charName} ! Oh, tu trouves que ma nouvelle voix est plus douce et plus vivante ? On continue Le Dieu du carnage ensemble quand tu veux !`,
       `${state.charName} · Test vocal`,
       'happy'
     );
@@ -1281,6 +1348,7 @@ function bindUI() {
 async function init() {
   bindUI();
   renderVoiceStudio();
+  stage.setSceneTheme('day');
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();
   if (state.books.length > 0) {

@@ -114,39 +114,53 @@ export class AnimeVRMStage {
     this.scene.add(this.rimLight);
   }
 
+  _makePetalTexture(colorInner, colorOuter) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.translate(32, 32);
+    ctx.rotate(-0.35);
+    const grad = ctx.createRadialGradient(0, -4, 2, 0, 0, 24);
+    grad.addColorStop(0, colorInner);
+    grad.addColorStop(0.75, colorOuter);
+    grad.addColorStop(1, 'rgba(255, 220, 232, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 20);
+    ctx.bezierCurveTo(-18, 8, -16, -16, -3, -20);
+    ctx.lineTo(0, -13);
+    ctx.lineTo(3, -20);
+    ctx.bezierCurveTo(16, -16, 18, 8, 0, 20);
+    ctx.closePath();
+    ctx.fill();
+    return new THREE.CanvasTexture(c);
+  }
+
   _initEnvironment() {
-    // Subtle sunlit floating sakura / dust motes in 3D space
-    const count = 42;
+    // Painterly floating sakura petals / glowing motes in 3D space
+    const count = 48;
     const positions = new Float32Array(count * 3);
     const speeds = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 3.4;
-      positions[i * 3 + 1] = 0.3 + Math.random() * 2.1;
-      positions[i * 3 + 2] = -1.6 + Math.random() * 2.0;
-      speeds[i] = 0.12 + Math.random() * 0.25;
+      positions[i * 3] = (Math.random() - 0.5) * 3.6;
+      positions[i * 3 + 1] = 0.2 + Math.random() * 2.2;
+      positions[i * 3 + 2] = -1.6 + Math.random() * 2.2;
+      speeds[i] = 0.14 + Math.random() * 0.26;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     this._particleSpeeds = speeds;
 
-    // Soft radial dot texture generated on offscreen canvas (zero external assets!)
-    const dotCanvas = document.createElement('canvas');
-    dotCanvas.width = 64;
-    dotCanvas.height = 64;
-    const ctx = dotCanvas.getContext('2d');
-    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(255, 224, 232, 0.95)');
-    grad.addColorStop(0.45, 'rgba(255, 198, 214, 0.45)');
-    grad.addColorStop(1, 'rgba(255, 198, 214, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
-    const dotTex = new THREE.CanvasTexture(dotCanvas);
+    this._petalTexDay = this._makePetalTexture('rgba(255, 235, 242, 0.98)', 'rgba(255, 178, 202, 0.85)');
+    this._petalTexSunset = this._makePetalTexture('rgba(255, 244, 214, 0.98)', 'rgba(255, 188, 138, 0.85)');
+    this._petalTexNight = this._makePetalTexture('rgba(255, 246, 200, 0.98)', 'rgba(255, 210, 120, 0.65)');
 
     const mat = new THREE.PointsMaterial({
-      size: 0.065,
-      map: dotTex,
+      size: 0.085,
+      map: this._petalTexDay,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.86,
       depthWrite: false,
       blending: THREE.NormalBlending,
     });
@@ -156,9 +170,9 @@ export class AnimeVRMStage {
     // Subtle soft circular shadow disc under feet
     const shadowGeo = new THREE.CircleGeometry(0.55, 32);
     const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x6b4e4e,
+      color: 0x4d3430,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.14,
       depthWrite: false,
     });
     this.floorShadow = new THREE.Mesh(shadowGeo, shadowMat);
@@ -167,26 +181,62 @@ export class AnimeVRMStage {
     this.scene.add(this.floorShadow);
   }
 
-  setNightMode(isNight) {
-    if (isNight) {
-      this.hemiLight.color.setHex(0xe8d9ff);
-      this.hemiLight.groundColor.setHex(0x2a2230);
-      this.hemiLight.intensity = 0.85;
-      this.keyLight.color.setHex(0xffdfb8);
-      this.keyLight.intensity = 1.28;
-      this.rimLight.color.setHex(0xff9bb8);
-      this.rimLight.intensity = 1.05;
-      this.particles.material.opacity = 0.55;
+  setSceneTheme(theme = 'day') {
+    if (theme === 'night') {
+      this.hemiLight.color.setHex(0xd6dfff);
+      this.hemiLight.groundColor.setHex(0x2d2433);
+      this.hemiLight.intensity = 0.82;
+      this.keyLight.color.setHex(0xffd79e);
+      this.keyLight.intensity = 1.32;
+      this.fillLight.color.setHex(0x9ab4ff);
+      this.fillLight.intensity = 0.48;
+      this.rimLight.color.setHex(0xffc987);
+      this.rimLight.intensity = 1.15;
+      this.particles.material.map = this._petalTexNight;
+      this.particles.material.size = 0.07;
+      this.particles.material.opacity = 0.78;
+      this.particles.material.needsUpdate = true;
+    } else if (theme === 'sunset') {
+      this.hemiLight.color.setHex(0xffe9d6);
+      this.hemiLight.groundColor.setHex(0x9c6e62);
+      this.hemiLight.intensity = 0.92;
+      this.keyLight.color.setHex(0xffcda0);
+      this.keyLight.intensity = 1.45;
+      this.fillLight.color.setHex(0xffc0cf);
+      this.fillLight.intensity = 0.55;
+      this.rimLight.color.setHex(0xffa67a);
+      this.rimLight.intensity = 1.2;
+      this.particles.material.map = this._petalTexSunset;
+      this.particles.material.size = 0.085;
+      this.particles.material.opacity = 0.85;
+      this.particles.material.needsUpdate = true;
     } else {
-      this.hemiLight.color.setHex(0xfff7f2);
-      this.hemiLight.groundColor.setHex(0xd8c6be);
-      this.hemiLight.intensity = 0.95;
-      this.keyLight.color.setHex(0xfff5ec);
-      this.keyLight.intensity = 1.35;
-      this.rimLight.color.setHex(0xffccd9);
-      this.rimLight.intensity = 0.85;
-      this.particles.material.opacity = 0.72;
+      this.hemiLight.color.setHex(0xfff9f5);
+      this.hemiLight.groundColor.setHex(0xd8c3b8);
+      this.hemiLight.intensity = 0.98;
+      this.keyLight.color.setHex(0xfff4e8);
+      this.keyLight.intensity = 1.38;
+      this.fillLight.color.setHex(0xffe5ee);
+      this.fillLight.intensity = 0.58;
+      this.rimLight.color.setHex(0xffc8d8);
+      this.rimLight.intensity = 0.95;
+      this.particles.material.map = this._petalTexDay;
+      this.particles.material.size = 0.088;
+      this.particles.material.opacity = 0.88;
+      this.particles.material.needsUpdate = true;
     }
+  }
+
+  setNightMode(isNight) {
+    this.setSceneTheme(isNight ? 'night' : 'day');
+  }
+
+  triggerCuteReaction() {
+    this._reactTimer = 1.4;
+    this.setEmotion('happy', 0.8);
+    setTimeout(() => {
+      if (!this.isSpeaking) this.setEmotion('relaxed', 0.25);
+    }, 1500);
   }
 
   _bindEvents() {
@@ -418,12 +468,15 @@ export class AnimeVRMStage {
     }
 
     // Head animation: warm, curious, expressive!
+    if (this._reactTimer > 0) this._reactTimer = Math.max(0, this._reactTimer - dt);
+    const reactPulse = this._reactTimer > 0 ? Math.sin(this._reactTimer * Math.PI * 1.4) : 0;
+
     const head = bone('head');
     const neck = bone('neck');
     if (head) {
-      let targetHeadX = breath * 0.018;
+      let targetHeadX = breath * 0.018 - reactPulse * 0.06;
       let targetHeadY = Math.sin(t * 0.55) * 0.05 + this.pointerNDC.x * 0.09;
-      let targetHeadZ = Math.sin(t * 0.68) * 0.038;
+      let targetHeadZ = Math.sin(t * 0.68) * 0.038 + reactPulse * 0.14;
 
       if (this.isThinking) {
         targetHeadZ = 0.14;

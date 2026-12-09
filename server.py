@@ -30,12 +30,15 @@ for d in (PDF_DIR, BOOKS_DIR, TTS_CACHE_DIR, PAGE_CACHE_DIR):
 app = FastAPI(title="Hana · Lectrice Anime 3D")
 
 ALLOWED_VOICES = {
-    "fr-FR-VivienneMultilingualNeural",
-    "fr-FR-DeniseNeural",
-    "fr-FR-YvetteNeural",
+    "fr-FR-EloiseNeural",
     "fr-BE-CharlineNeural",
     "fr-CH-ArianeNeural",
     "fr-CA-SylvieNeural",
+    "fr-FR-YvetteNeural",
+    "fr-FR-VivienneMultilingualNeural",
+    "fr-FR-DeniseNeural",
+    "en-US-AvaMultilingualNeural",
+    "en-US-EmmaMultilingualNeural",
     "fr-FR-YvesNeural",
     "fr-BE-GerardNeural",
     "fr-FR-HenriNeural",
@@ -60,9 +63,9 @@ def load_book(book_id: str) -> dict:
 # ===== TTS Endpoint (Edge Neural TTS + WordBoundary + Disk Cache + Retries) =====
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "fr-FR-VivienneMultilingualNeural"
-    rate: str = "+0%"
-    pitch: str = "+12Hz"
+    voice: str = "fr-FR-EloiseNeural"
+    rate: str = "+4%"
+    pitch: str = "+0Hz"
 
 
 def sanitize_rate(rate: str) -> str:
@@ -77,12 +80,12 @@ def sanitize_pitch(pitch: str) -> str:
     m = re.match(r"^([+-]?\d{1,2})Hz$", (pitch or "").strip(), re.IGNORECASE)
     if not m:
         return "+0Hz"
-    v = max(-25, min(35, int(m.group(1))))
+    v = max(-20, min(20, int(m.group(1))))
     return f"{'+' if v >= 0 else ''}{v}Hz"
 
 
 async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
-    voices_to_try = [voice, voice, "fr-FR-VivienneMultilingualNeural"]
+    voices_to_try = [voice, voice, "fr-FR-EloiseNeural", "fr-BE-CharlineNeural"]
     last_err = None
     for idx, v in enumerate(voices_to_try):
         try:
@@ -110,7 +113,7 @@ async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
                 return bytes(audio), words, duration
         except Exception as e:
             last_err = e
-            await asyncio.sleep(0.25 * (idx + 1))
+            await asyncio.sleep(0.2 * (idx + 1))
     raise RuntimeError(f"Échec de synthèse vocale : {last_err}")
 
 
@@ -122,7 +125,12 @@ async def api_tts(req: TTSRequest):
     if len(text) > 2200:
         text = text[:2200]
 
-    voice = req.voice if req.voice in ALLOWED_VOICES else "fr-FR-VivienneMultilingualNeural"
+    voice = req.voice if req.voice in ALLOWED_VOICES else "fr-FR-EloiseNeural"
+    # Smart French pronunciation guard: for very short 1-3 word lines, route en-US multilingual through native fr-FR-EloiseNeural
+    # so short French interjections like "Armé ?" or "Coucou !" never get an English accent!
+    if voice.startswith("en-US-") and len(text.split()) <= 4:
+        voice = "fr-FR-EloiseNeural"
+
     rate = sanitize_rate(req.rate)
     pitch = sanitize_pitch(req.pitch)
 
@@ -678,6 +686,7 @@ def api_chat(req: ChatRequest):
 app.mount("/cache/tts", StaticFiles(directory=str(TTS_CACHE_DIR)), name="tts_cache")
 app.mount("/models", StaticFiles(directory=str(PUBLIC_DIR / "models")), name="models")
 app.mount("/vendor", StaticFiles(directory=str(PUBLIC_DIR / "vendor")), name="vendor")
+app.mount("/img", StaticFiles(directory=str(PUBLIC_DIR / "img")), name="img")
 app.mount("/css", StaticFiles(directory=str(PUBLIC_DIR / "css")), name="css")
 app.mount("/js", StaticFiles(directory=str(PUBLIC_DIR / "js")), name="js")
 
