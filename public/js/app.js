@@ -3,6 +3,29 @@ import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
+const DEFAULT_FX = {
+  petals: true,
+  sparkles: true,
+  snow: false,
+  sunbeams: true,
+  aura: true,
+  signature: true,
+};
+
+const DEFAULT_SIG = {
+  text: '✦ Rita',
+  style: 'script', // 'script' | 'hanko' | 'minimal'
+};
+
+function loadJsonPref(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : { ...fallback };
+  } catch {
+    return { ...fallback };
+  }
+}
+
 const state = {
   books: [],
   book: null,
@@ -21,7 +44,19 @@ const state = {
   currentPdfPageIdx: 0,
   sceneTheme: 'day', // 'day' | 'sunset' | 'night'
   cinemaMode: false,
+  fx: loadJsonPref('hana_fx_v1', DEFAULT_FX),
+  signature: loadJsonPref('hana_sig_v1', DEFAULT_SIG),
+  fxOpen: false,
+  mobileStageSize: 'default', // 'default' | 'big' | 'mini'
+  lanUrl: '',
 };
+
+// Cached karaoke DOM spans for zero-lag 60 FPS highlighting
+let _subSpans = [];
+let _lastSubWordIdx = -1;
+let _bookSpans = [];
+let _bookSpansSegIdx = -1;
+let _lastBookSpan = null;
 
 const ambientAudio = new AmbientStudyAudio();
 
@@ -98,6 +133,7 @@ const stage = new AnimeVRMStage($('vrm-canvas'), {
 const tts = new NeuralTTSPlayer({
   onStart: (meta, words) => {
     stage.setSpeaking(true, !!meta.isBookLine);
+    $('stage-viewport')?.classList.add('is-speaking');
     $('voice-wave')?.classList.add('active');
     const { emo, val } = detectEmotion(meta.displayText || meta.text, meta.speaker);
     stage.setEmotion(emo, val);
@@ -120,6 +156,7 @@ const tts = new NeuralTTSPlayer({
   onEnd: (meta, hadError) => {
     stage.setSpeaking(false, false);
     stage.setCurrentWord('');
+    $('stage-viewport')?.classList.remove('is-speaking');
     $('voice-wave')?.classList.remove('active');
     if (!hadError && state.isReadingBook && meta && meta.isBookLine) {
       advanceBookReading();
@@ -140,7 +177,7 @@ const tts = new NeuralTTSPlayer({
   },
 });
 
-// ===== Subtitles Rendering & Karaoke Sync =====
+// ===== Subtitles Rendering & Zero-Lag Karaoke Sync =====
 function renderSubtitles(speakerLabel, text, words) {
   $('subtitle-speaker').textContent = speakerLabel.toUpperCase();
   const container = $('subtitle-text');
@@ -152,27 +189,41 @@ function renderSubtitles(speakerLabel, text, words) {
     .map((tok, i) => `<span class="sub-word" data-wi="${i}">${escapeHtml(tok)}</span>`)
     .join(' ');
   container.scrollTop = 0;
+  _subSpans = Array.from(container.querySelectorAll('.sub-word'));
+  _lastSubWordIdx = -1;
 }
 
 function highlightSubtitleWord(wordIdx) {
+  if (!_subSpans.length || wordIdx === _lastSubWordIdx) return;
   const container = $('subtitle-text');
-  const spans = container.querySelectorAll('.sub-word');
-  spans.forEach((sp, i) => {
-    if (i < wordIdx) {
-      sp.classList.add('spoken');
-      sp.classList.remove('active');
-    } else if (i === wordIdx) {
-      sp.classList.add('active');
-      sp.classList.remove('spoken');
-      // Keep active word smoothly visible if subtitle is long
-      const top = sp.offsetTop;
-      if (top > container.scrollTop + container.clientHeight - 28) {
-        container.scrollTop = Math.max(0, top - 24);
-      }
-    } else {
-      sp.classList.remove('active', 'spoken');
+
+  if (_lastSubWordIdx >= 0 && wordIdx > _lastSubWordIdx) {
+    for (let i = _lastSubWordIdx; i < Math.min(wordIdx, _subSpans.length); i++) {
+      _subSpans[i].classList.remove('active');
+      _subSpans[i].classList.add('spoken');
     }
-  });
+  } else {
+    for (let i = 0; i < _subSpans.length; i++) {
+      const sp = _subSpans[i];
+      if (i < wordIdx) {
+        sp.classList.add('spoken');
+        sp.classList.remove('active');
+      } else {
+        sp.classList.remove('active', 'spoken');
+      }
+    }
+  }
+
+  const cur = _subSpans[wordIdx];
+  if (cur) {
+    cur.classList.add('active');
+    cur.classList.remove('spoken');
+    const top = cur.offsetTop;
+    if (top > container.scrollTop + container.clientHeight - 28) {
+      container.scrollTop = Math.max(0, top - 24);
+    }
+  }
+  _lastSubWordIdx = wordIdx;
 }
 
 // ===== Book Loading & Rendering =====
@@ -242,11 +293,13 @@ function renderBookSegments(filterQuery = '') {
   let lastPage = null;
   const htmlParts = [];
 
+  const showCoverSig = state.fx.signature && (state.signature.text || '').trim().length > 0;
   htmlParts.push(`
     <header class="book-cover-banner">
       <div class="book-cover-kicker">Lecture synchronisée en temps réel · ${state.book.segments.length} répliques</div>
       <h2 class="book-cover-title">${escapeHtml(state.book.title)}</h2>
       <div class="book-cover-meta">${escapeHtml(state.book.author || '')} · Clique sur n’importe quelle réplique pour que ${escapeHtml(state.charName)} lise ici</div>
+      <div class="book-cover-sig" id="book-cover-sig" style="${showCoverSig ? '' : 'display:none;'}">${escapeHtml((state.signature.text || '').trim())}</div>
     </header>
   `);
 
@@ -314,6 +367,10 @@ function highlightActiveSegment(idx, words) {
     }
   });
 
+  _bookSpans = [];
+  _bookSpansSegIdx = -1;
+  _lastBookSpan = null;
+
   const el = $(`seg-${idx}`);
   if (!el) return;
   el.classList.add('active');
@@ -328,6 +385,8 @@ function highlightActiveSegment(idx, words) {
       if (/^\s+$/.test(tok)) return tok;
       return `<span class="book-word" data-bwi="${wCounter++}">${escapeHtml(tok)}</span>`;
     }).join('');
+    _bookSpans = Array.from(textEl.querySelectorAll('.book-word'));
+    _bookSpansSegIdx = idx;
   }
 
   if (state.autoScroll) {
@@ -336,11 +395,15 @@ function highlightActiveSegment(idx, words) {
 }
 
 function highlightBookWord(segIdx, wordIdx, spokenWord) {
-  const textEl = $(`seg-text-${segIdx}`);
-  if (!textEl) return;
-  const spans = textEl.querySelectorAll('.book-word');
+  if (_bookSpansSegIdx !== segIdx || !_bookSpans.length) {
+    const textEl = $(`seg-text-${segIdx}`);
+    if (!textEl) return;
+    _bookSpans = Array.from(textEl.querySelectorAll('.book-word'));
+    _bookSpansSegIdx = segIdx;
+    _lastBookSpan = null;
+  }
+  const spans = _bookSpans;
   if (!spans.length) return;
-  spans.forEach((s) => s.classList.remove('active-word'));
 
   // Find best matching span near wordIdx (tolerant of punctuation / speaker prefix)
   const cleanSpoken = (spokenWord || '').toLowerCase().replace(/[^a-zàâäéèêëïîôöùûüç0-9]/g, '');
@@ -362,7 +425,11 @@ function highlightBookWord(segIdx, wordIdx, spokenWord) {
   if (!target) {
     target = spans[Math.min(wordIdx, spans.length - 1)];
   }
-  if (target) target.classList.add('active-word');
+  if (target && target !== _lastBookSpan) {
+    if (_lastBookSpan) _lastBookSpan.classList.remove('active-word');
+    target.classList.add('active-word');
+    _lastBookSpan = target;
+  }
 }
 
 function updateProgressUI(idx) {
@@ -482,6 +549,7 @@ function stopAllSpeech() {
   state.summaryQueue = [];
   tts.stop();
   stage.setSpeaking(false, false);
+  $('stage-viewport')?.classList.remove('is-speaking');
   $('voice-wave')?.classList.remove('active');
   setStatus('Prête à lire', 'idle');
   updatePlayButtonUI();
@@ -491,6 +559,7 @@ function togglePlayPause() {
   if (tts.playing && !tts.paused) {
     tts.pause();
     stage.setSpeaking(false, false);
+    $('stage-viewport')?.classList.remove('is-speaking');
     $('voice-wave')?.classList.remove('active');
     setStatus('En pause', 'idle');
     updatePlayButtonUI();
@@ -499,6 +568,7 @@ function togglePlayPause() {
   if (tts.paused) {
     tts.resume();
     stage.setSpeaking(true, state.isReadingBook);
+    $('stage-viewport')?.classList.add('is-speaking');
     $('voice-wave')?.classList.add('active');
     setStatus(state.isReadingBook ? 'En lecture…' : 'Parle…', 'speaking');
     updatePlayButtonUI();
@@ -1017,9 +1087,146 @@ function setSceneTheme(theme) {
   stage.setSceneTheme(theme);
 }
 
+// ===== Visual Effects & Personal Signature Studio =====
+function savePrefs() {
+  try {
+    localStorage.setItem('hana_fx_v1', JSON.stringify(state.fx));
+    localStorage.setItem('hana_sig_v1', JSON.stringify(state.signature));
+  } catch {}
+}
+
+function applyEffects() {
+  stage.setEffects({
+    petals: !!state.fx.petals,
+    sparkles: !!state.fx.sparkles,
+    snow: !!state.fx.snow,
+  });
+
+  $('stage-sunbeams')?.classList.toggle('fx-off', !state.fx.sunbeams);
+  $('stage-aura')?.classList.toggle('fx-off', !state.fx.aura);
+
+  document.querySelectorAll('[data-fx]').forEach((btn) => {
+    const key = btn.dataset.fx;
+    const isOn = !!state.fx[key];
+    btn.classList.toggle('on', isOn);
+    const st = btn.querySelector('.fx-state');
+    if (st) st.textContent = isOn ? 'ON' : 'OFF';
+  });
+
+  applySignature();
+  savePrefs();
+}
+
+function applySignature() {
+  const raw = (state.signature.text || '').trim();
+  const visible = !!state.fx.signature && raw.length > 0;
+  const style = state.signature.style || 'script';
+
+  const seal = $('stage-signature');
+  const display = $('sig-display-text');
+  if (seal && display) {
+    display.textContent = raw || '✦ Ma Signature';
+    seal.classList.remove('style-script', 'style-hanko', 'style-minimal');
+    seal.classList.add(`style-${style}`);
+    seal.classList.toggle('hidden-sig', !visible);
+  }
+
+  const coverSig = $('book-cover-sig');
+  if (coverSig) {
+    coverSig.textContent = raw;
+    coverSig.style.display = visible ? '' : 'none';
+  }
+
+  const input = $('sig-input');
+  if (input && document.activeElement !== input) {
+    input.value = state.signature.text || '';
+  }
+
+  document.querySelectorAll('[data-sig-style]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.sigStyle === style);
+  });
+
+  savePrefs();
+}
+
+function setFxPopoverOpen(open, focusInput = false) {
+  state.fxOpen = !!open;
+  $('fx-popover')?.classList.toggle('hidden', !state.fxOpen);
+  $('btn-fx-toggle')?.classList.toggle('active', state.fxOpen);
+  $('btn-stage-fx')?.classList.toggle('active', state.fxOpen);
+  if (state.fxOpen && focusInput) {
+    setTimeout(() => {
+      const inp = $('sig-input');
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }, 60);
+  }
+}
+
+// ===== Phone / iPad Wi-Fi QR Code Modal =====
+async function openPhoneModal() {
+  const modal = $('phone-modal');
+  const qrFrame = $('qr-frame');
+  const urlEl = $('lan-url-text');
+  if (!modal) return;
+
+  setFxPopoverOpen(false);
+  modal.classList.remove('hidden');
+  qrFrame.innerHTML = '<div class="spinner"></div>';
+  urlEl.textContent = 'Détection de l’adresse Wi-Fi…';
+
+  let url = window.location.origin;
+  try {
+    const res = await fetch('/api/network-info');
+    if (res.ok) {
+      const info = await res.json();
+      if (info.lan_url) url = info.lan_url;
+    }
+  } catch {}
+
+  state.lanUrl = url;
+  urlEl.textContent = url;
+
+  if (typeof window.qrcode === 'function') {
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      qrFrame.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+    } catch {
+      qrFrame.innerHTML = `<div style="font-size:12px;color:var(--ink-muted);padding:12px;">Tape l’adresse ci-dessous sur ton téléphone</div>`;
+    }
+  } else {
+    qrFrame.innerHTML = `<div style="font-size:12px;color:var(--ink-muted);padding:12px;">Tape l’adresse ci-dessous sur ton téléphone</div>`;
+  }
+}
+
+function closePhoneModal() {
+  $('phone-modal')?.classList.add('hidden');
+}
+
+// ===== Mobile Stage Size Cycle =====
+function cycleMobileStageSize() {
+  const order = ['default', 'big', 'mini'];
+  const next = order[(order.indexOf(state.mobileStageSize) + 1) % order.length];
+  state.mobileStageSize = next;
+  document.body.classList.remove('mobile-stage-big', 'mobile-stage-mini');
+  if (next === 'big') document.body.classList.add('mobile-stage-big');
+  if (next === 'mini') document.body.classList.add('mobile-stage-mini');
+
+  const btn = $('btn-mobile-stage-size');
+  if (btn) {
+    btn.textContent = next === 'big' ? '↕ Grand' : (next === 'mini' ? '↕ Mini' : '↕');
+  }
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 340);
+}
+
 // ===== Tab & View Switchers =====
 function switchTab(tabName) {
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.mob-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tabName}`));
 }
 
@@ -1077,8 +1284,8 @@ async function handlePdfUpload(file) {
 
 // ===== Wire All Event Listeners =====
 function bindUI() {
-  // Tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  // Desktop & Mobile Bottom Tabs
+  document.querySelectorAll('.tab-btn, .mob-nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
@@ -1129,6 +1336,88 @@ function bindUI() {
     btn.addEventListener('click', () => setSceneTheme(btn.dataset.scene));
   });
 
+  // Visual Effects & Personal Signature Studio Popover
+  $('btn-fx-toggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setFxPopoverOpen(!state.fxOpen);
+  });
+  $('btn-stage-fx')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setFxPopoverOpen(!state.fxOpen);
+  });
+  $('btn-fx-close')?.addEventListener('click', () => setFxPopoverOpen(false));
+  $('stage-signature')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setFxPopoverOpen(true, true);
+  });
+
+  document.querySelectorAll('[data-fx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.fx;
+      state.fx[key] = !state.fx[key];
+      applyEffects();
+      const labels = {
+        petals: 'Pétales de sakura',
+        sparkles: 'Étoiles magiques',
+        snow: 'Neige douce',
+        sunbeams: 'Rayons de soleil',
+        aura: 'Halo lumineux',
+        signature: 'Signature personnelle',
+      };
+      showToast(`${labels[key] || key} : ${state.fx[key] ? 'activé ✨' : 'désactivé'}`, 1800);
+    });
+  });
+
+  $('sig-input')?.addEventListener('input', (e) => {
+    state.signature.text = e.target.value;
+    if (!state.fx.signature && e.target.value.trim()) {
+      state.fx.signature = true;
+      applyEffects();
+    } else {
+      applySignature();
+    }
+  });
+
+  document.querySelectorAll('[data-sig-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.signature.style = btn.dataset.sigStyle;
+      if (!state.fx.signature) {
+        state.fx.signature = true;
+        applyEffects();
+      } else {
+        applySignature();
+      }
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.fxOpen) return;
+    const pop = $('fx-popover');
+    if (pop && !pop.contains(e.target) && !e.target.closest('#btn-fx-toggle, #btn-stage-fx, #stage-signature')) {
+      setFxPopoverOpen(false);
+    }
+  });
+
+  // Mobile stage height cycle
+  $('btn-mobile-stage-size')?.addEventListener('click', cycleMobileStageSize);
+
+  // Phone QR Code modal
+  $('btn-phone-modal')?.addEventListener('click', openPhoneModal);
+  $('btn-close-phone-modal')?.addEventListener('click', closePhoneModal);
+  $('phone-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('phone-modal')) closePhoneModal();
+  });
+  $('btn-copy-lan')?.addEventListener('click', async () => {
+    const text = state.lanUrl || $('lan-url-text')?.textContent || '';
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Adresse copiée ! Colle-la sur ton téléphone 📱');
+    } catch {
+      showToast(`Adresse : ${text}`, 3500);
+    }
+  });
+
   // Cinema Mode toggle
   $('btn-cinema').addEventListener('click', () => {
     state.cinemaMode = !state.cinemaMode;
@@ -1150,8 +1439,13 @@ function bindUI() {
   $('btn-next').addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
   $('btn-stop').addEventListener('click', stopAllSpeech);
 
-  // Keyboard shortcuts (Space = Play/Pause, Left/Right = Prev/Next line)
+  // Keyboard shortcuts (Space = Play/Pause, Left/Right = Prev/Next line, Escape = close overlays)
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      setFxPopoverOpen(false);
+      closePhoneModal();
+      return;
+    }
     const tag = (e.target?.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (e.code === 'Space') {
@@ -1367,6 +1661,7 @@ async function init() {
   bindUI();
   renderVoiceStudio();
   stage.setSceneTheme('day');
+  applyEffects();
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();
   if (state.books.length > 0) {

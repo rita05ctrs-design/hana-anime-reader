@@ -894,6 +894,32 @@ def api_chat(req: ChatRequest):
     return {"reply": reply, "spoken_reply": reply, "emotion": "surprised"}
 
 
+# ===== Network Info (for instant Phone / iPad Wi-Fi QR Code!) =====
+import socket
+
+
+@app.get("/api/network-info")
+def api_network_info():
+    lan_ip = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        lan_ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        pass
+    return {
+        "lan_ip": lan_ip,
+        "port": 8000,
+        "lan_url": f"http://{lan_ip}:8000" if lan_ip else None,
+    }
+
+
+@app.get("/manifest.json")
+def serve_manifest():
+    return FileResponse(str(PUBLIC_DIR / "manifest.json"), media_type="application/manifest+json")
+
+
 # ===== Static Mounts =====
 app.mount("/cache/tts", StaticFiles(directory=str(TTS_CACHE_DIR)), name="tts_cache")
 app.mount("/models", StaticFiles(directory=str(PUBLIC_DIR / "models")), name="models")

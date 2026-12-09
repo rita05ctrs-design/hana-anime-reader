@@ -137,35 +137,87 @@ export class AnimeVRMStage {
     return new THREE.CanvasTexture(c);
   }
 
-  _initEnvironment() {
-    // Painterly floating sakura petals / glowing motes in 3D space
-    const count = 48;
+  _makeSparkleTexture() {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255, 253, 232, 1)');
+    g.addColorStop(0.28, 'rgba(255, 224, 152, 0.85)');
+    g.addColorStop(0.65, 'rgba(255, 198, 130, 0.25)');
+    g.addColorStop(1, 'rgba(255, 198, 130, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    // Crisp anime 4-point star glint
+    ctx.strokeStyle = 'rgba(255, 255, 245, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(32, 10); ctx.lineTo(32, 54);
+    ctx.moveTo(10, 32); ctx.lineTo(54, 32);
+    ctx.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+
+  _makeSnowTexture() {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 26);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    g.addColorStop(0.55, 'rgba(232, 244, 255, 0.72)');
+    g.addColorStop(1, 'rgba(232, 244, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  _buildParticleCloud(count, tex, size, opacity, additive = false) {
     const positions = new Float32Array(count * 3);
     const speeds = new Float32Array(count);
+    const phases = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 3.6;
-      positions[i * 3 + 1] = 0.2 + Math.random() * 2.2;
-      positions[i * 3 + 2] = -1.6 + Math.random() * 2.2;
-      speeds[i] = 0.14 + Math.random() * 0.26;
+      positions[i * 3] = (Math.random() - 0.5) * 3.8;
+      positions[i * 3 + 1] = 0.1 + Math.random() * 2.4;
+      positions[i * 3 + 2] = -1.6 + Math.random() * 2.4;
+      speeds[i] = 0.12 + Math.random() * 0.28;
+      phases[i] = Math.random() * Math.PI * 2;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    this._particleSpeeds = speeds;
-
-    this._petalTexDay = this._makePetalTexture('rgba(255, 235, 242, 0.98)', 'rgba(255, 178, 202, 0.85)');
-    this._petalTexSunset = this._makePetalTexture('rgba(255, 244, 214, 0.98)', 'rgba(255, 188, 138, 0.85)');
-    this._petalTexNight = this._makePetalTexture('rgba(255, 246, 200, 0.98)', 'rgba(255, 210, 120, 0.65)');
-
     const mat = new THREE.PointsMaterial({
-      size: 0.085,
-      map: this._petalTexDay,
+      size,
+      map: tex,
       transparent: true,
-      opacity: 0.86,
+      opacity,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
-    this.particles = new THREE.Points(geo, mat);
-    this.scene.add(this.particles);
+    const pts = new THREE.Points(geo, mat);
+    pts.userData = { speeds, phases };
+    return pts;
+  }
+
+  _initEnvironment() {
+    // Adaptive pixel ratio for buttery 60 FPS on both mobile phones and desktop!
+    const isNarrow = window.innerWidth < 900;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrow ? 1.5 : 2));
+
+    this._petalTexDay = this._makePetalTexture('rgba(255, 236, 244, 0.98)', 'rgba(255, 168, 198, 0.88)');
+    this._petalTexSunset = this._makePetalTexture('rgba(255, 244, 214, 0.98)', 'rgba(255, 184, 132, 0.88)');
+    this._petalTexNight = this._makePetalTexture('rgba(255, 224, 240, 0.95)', 'rgba(236, 168, 210, 0.80)');
+
+    this.effects = { petals: true, sparkles: true, snow: false };
+
+    this.petalSystem = this._buildParticleCloud(isNarrow ? 36 : 56, this._petalTexDay, 0.112, 0.92, false);
+    this.sparkleSystem = this._buildParticleCloud(isNarrow ? 28 : 44, this._makeSparkleTexture(), 0.105, 0.84, true);
+    this.snowSystem = this._buildParticleCloud(isNarrow ? 38 : 60, this._makeSnowTexture(), 0.078, 0.88, false);
+    this.snowSystem.visible = false;
+
+    this.scene.add(this.petalSystem);
+    this.scene.add(this.sparkleSystem);
+    this.scene.add(this.snowSystem);
 
     // Subtle soft circular shadow disc under feet
     const shadowGeo = new THREE.CircleGeometry(0.55, 32);
@@ -181,49 +233,59 @@ export class AnimeVRMStage {
     this.scene.add(this.floorShadow);
   }
 
+  setEffects(partial = {}) {
+    Object.assign(this.effects, partial);
+    if (this.petalSystem) this.petalSystem.visible = !!this.effects.petals;
+    if (this.sparkleSystem) this.sparkleSystem.visible = !!this.effects.sparkles;
+    if (this.snowSystem) this.snowSystem.visible = !!this.effects.snow;
+  }
+
   setSceneTheme(theme = 'day') {
     if (theme === 'night') {
       this.hemiLight.color.setHex(0xd6dfff);
       this.hemiLight.groundColor.setHex(0x2d2433);
-      this.hemiLight.intensity = 0.82;
+      this.hemiLight.intensity = 0.84;
       this.keyLight.color.setHex(0xffd79e);
-      this.keyLight.intensity = 1.32;
+      this.keyLight.intensity = 1.35;
       this.fillLight.color.setHex(0x9ab4ff);
-      this.fillLight.intensity = 0.48;
+      this.fillLight.intensity = 0.50;
       this.rimLight.color.setHex(0xffc987);
-      this.rimLight.intensity = 1.15;
-      this.particles.material.map = this._petalTexNight;
-      this.particles.material.size = 0.07;
-      this.particles.material.opacity = 0.78;
-      this.particles.material.needsUpdate = true;
+      this.rimLight.intensity = 1.22;
+      if (this.petalSystem) {
+        this.petalSystem.material.map = this._petalTexNight;
+        this.petalSystem.material.needsUpdate = true;
+      }
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.92;
     } else if (theme === 'sunset') {
       this.hemiLight.color.setHex(0xffe9d6);
       this.hemiLight.groundColor.setHex(0x9c6e62);
-      this.hemiLight.intensity = 0.92;
+      this.hemiLight.intensity = 0.94;
       this.keyLight.color.setHex(0xffcda0);
-      this.keyLight.intensity = 1.45;
+      this.keyLight.intensity = 1.48;
       this.fillLight.color.setHex(0xffc0cf);
-      this.fillLight.intensity = 0.55;
+      this.fillLight.intensity = 0.58;
       this.rimLight.color.setHex(0xffa67a);
-      this.rimLight.intensity = 1.2;
-      this.particles.material.map = this._petalTexSunset;
-      this.particles.material.size = 0.085;
-      this.particles.material.opacity = 0.85;
-      this.particles.material.needsUpdate = true;
+      this.rimLight.intensity = 1.25;
+      if (this.petalSystem) {
+        this.petalSystem.material.map = this._petalTexSunset;
+        this.petalSystem.material.needsUpdate = true;
+      }
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.82;
     } else {
       this.hemiLight.color.setHex(0xfff9f5);
       this.hemiLight.groundColor.setHex(0xd8c3b8);
-      this.hemiLight.intensity = 0.98;
+      this.hemiLight.intensity = 1.0;
       this.keyLight.color.setHex(0xfff4e8);
-      this.keyLight.intensity = 1.38;
+      this.keyLight.intensity = 1.40;
       this.fillLight.color.setHex(0xffe5ee);
-      this.fillLight.intensity = 0.58;
+      this.fillLight.intensity = 0.60;
       this.rimLight.color.setHex(0xffc8d8);
-      this.rimLight.intensity = 0.95;
-      this.particles.material.map = this._petalTexDay;
-      this.particles.material.size = 0.088;
-      this.particles.material.opacity = 0.88;
-      this.particles.material.needsUpdate = true;
+      this.rimLight.intensity = 1.02;
+      if (this.petalSystem) {
+        this.petalSystem.material.map = this._petalTexDay;
+        this.petalSystem.material.needsUpdate = true;
+      }
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.72;
     }
   }
 
@@ -623,23 +685,65 @@ export class AnimeVRMStage {
   }
 
   _updateParticles(t, dt) {
-    if (!this.particles) return;
-    const pos = this.particles.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let y = pos.getY(i) - this._particleSpeeds[i] * dt * 0.45;
-      let x = pos.getX(i) + Math.sin(t * 0.8 + i) * dt * 0.04;
-      if (y < 0.1) {
-        y = 2.4;
-        x = (Math.random() - 0.5) * 3.4;
+    // 1. Fluttering Sakura Petals (diagonal breeze drift downward)
+    if (this.petalSystem && this.petalSystem.visible) {
+      const pos = this.petalSystem.geometry.attributes.position;
+      const { speeds, phases } = this.petalSystem.userData;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - speeds[i] * dt * 0.48;
+        let x = pos.getX(i) + (Math.sin(t * 1.15 + phases[i]) * 0.16 + 0.06) * dt;
+        let z = pos.getZ(i) + Math.cos(t * 0.85 + phases[i]) * 0.05 * dt;
+        if (y < 0.08 || x > 2.2) {
+          y = 2.45;
+          x = -1.8 + Math.random() * 3.4;
+        }
+        pos.setXYZ(i, x, y, z);
       }
-      pos.setX(i, x);
-      pos.setY(i, y);
+      pos.needsUpdate = true;
     }
-    pos.needsUpdate = true;
+
+    // 2. Rising Golden Starlight / Fireflies (dreamy upward float + shimmer)
+    if (this.sparkleSystem && this.sparkleSystem.visible) {
+      const pos = this.sparkleSystem.geometry.attributes.position;
+      const { speeds, phases } = this.sparkleSystem.userData;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) + speeds[i] * dt * 0.24;
+        let x = pos.getX(i) + Math.sin(t * 0.7 + phases[i]) * 0.08 * dt;
+        if (y > 2.5) {
+          y = 0.12;
+          x = (Math.random() - 0.5) * 3.6;
+        }
+        pos.setX(i, x);
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
+      this.sparkleSystem.material.size = 0.085 + Math.sin(t * 2.4) * 0.015;
+    }
+
+    // 3. Soft Winter Snowflakes
+    if (this.snowSystem && this.snowSystem.visible) {
+      const pos = this.snowSystem.geometry.attributes.position;
+      const { speeds, phases } = this.snowSystem.userData;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - speeds[i] * dt * 0.55;
+        let x = pos.getX(i) + Math.sin(t * 0.9 + phases[i]) * 0.09 * dt;
+        if (y < 0.05) {
+          y = 2.5;
+          x = (Math.random() - 0.5) * 3.8;
+        }
+        pos.setX(i, x);
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
+    }
   }
 
   _animate() {
     this._raf = requestAnimationFrame(() => this._animate());
+    if (document.hidden) {
+      this.clock.getDelta();
+      return;
+    }
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
 
