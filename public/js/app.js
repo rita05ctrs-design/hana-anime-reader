@@ -50,6 +50,7 @@ const state = {
   fxOpen: false,
   mobileStageSize: 'default', // 'default' | 'big' | 'mini'
   lanUrl: '',
+  chatHistory: [],
 };
 
 // Cached karaoke DOM spans for zero-lag 60 FPS highlighting
@@ -951,30 +952,53 @@ function renderQuiz(container, questions) {
 function initChatWelcome() {
   const box = $('chat-messages');
   const title = state.book?.title || 'ce livre';
+  state.chatHistory = [];
   box.innerHTML = '';
-  appendChatBubble('hana', `Coucou ! Je suis ${state.charName} 🌸 Tu peux me parler au micro 🎙️ ou m’écrire n’importe quelle question sur « ${title} » : personnages, symboles, citations, résumé d’une scène ou plan de dissertation !`);
+  appendChatBubble(
+    'hana',
+    `Coucou ! Je suis ${state.charName} 🌸 Parle-moi au micro 🎙️ ou écris-moi normalement : je peux discuter avec toi, t’expliquer « ${title} » super simplement, répondre sur n’importe quel personnage ou t’interroger pour l’examen !`,
+    null,
+    true
+  );
 
-  const chips = state.book?.chat_suggestions || [
-    'Résume-moi toute la pièce simplement',
-    'Explique le titre « Le Dieu du carnage »',
-    'Quel est le symbole du hamster Grignote ?',
-    'Compare Véronique et Annette',
-    'Donne-moi 4 citations pour l’examen',
-    'Propose un plan de dissertation',
-  ];
+  const chips = state.book?.id === 'le-dieu-du-carnage'
+    ? [
+        '🎯 Interroge-moi !',
+        '⚡ Résume en 30s',
+        '🤮 Pourquoi Annette vomit ?',
+        '🐹 Symbole du hamster',
+        '🎭 Tous les personnages',
+        '📝 Plan d’examen',
+      ]
+    : (state.book?.chat_suggestions || [
+        'Résume-moi ce livre simplement',
+        'Quels sont les points importants pour un examen ?',
+      ]);
 
   const suggBox = $('chat-suggestions');
   suggBox.innerHTML = chips.map((c) => `<button type="button" class="sugg-chip">${escapeHtml(c)}</button>`).join('');
   suggBox.querySelectorAll('.sugg-chip').forEach((btn) => {
-    btn.addEventListener('click', () => sendChatMessage(btn.textContent));
+    btn.addEventListener('click', () => {
+      if (window.innerWidth <= 920) $('chat-input')?.blur();
+      sendChatMessage(btn.textContent);
+    });
   });
 }
 
-function appendChatBubble(role, text, speakText = null) {
+function appendChatBubble(role, text, speakText = null, skipHistory = false) {
+  if (!skipHistory && (role === 'user' || role === 'hana')) {
+    state.chatHistory.push({ role, text });
+    if (state.chatHistory.length > 16) {
+      state.chatHistory = state.chatHistory.slice(-16);
+    }
+  }
   const box = $('chat-messages');
   const div = document.createElement('div');
   div.className = `chat-msg ${role}`;
-  const formatted = escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+  const formatted = escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\n/g, '<br>');
   div.innerHTML = `
     <div class="chat-msg-head">
       <span>${role === 'hana' ? `🌸 ${escapeHtml(state.charName)}` : '👤 Toi'}</span>
@@ -984,9 +1008,27 @@ function appendChatBubble(role, text, speakText = null) {
   `;
   if (role === 'hana') {
     div.querySelector('.speak-card-btn')?.addEventListener('click', () => {
-      speakStandalone(speakText || text.replace(/\*\*/g, ''), `${state.charName} · Réponse`);
+      speakStandalone(speakText || text.replace(/[*_]+/g, ''), `${state.charName} · Réponse`);
     });
   }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+}
+
+function showChatTyping(show) {
+  const existing = $('chat-typing-bubble');
+  if (existing) existing.remove();
+  if (!show) return;
+  const box = $('chat-messages');
+  if (!box) return;
+  const div = document.createElement('div');
+  div.id = 'chat-typing-bubble';
+  div.className = 'chat-msg hana';
+  div.innerHTML = `
+    <div class="chat-msg-head"><span>🌸 ${escapeHtml(state.charName)}</span></div>
+    <div class="chat-typing-dots" aria-label="Hana écrit"><span></span><span></span><span></span></div>
+  `;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
@@ -994,8 +1036,12 @@ function appendChatBubble(role, text, speakText = null) {
 async function sendChatMessage(rawText) {
   const msg = (rawText || '').trim();
   if (!msg || !state.book) return;
-  $('chat-input').value = '';
+  const input = $('chat-input');
+  if (input) input.value = '';
+
+  const historySnapshot = state.chatHistory.slice(-8);
   appendChatBubble('user', msg);
+  showChatTyping(true);
 
   stage.setThinking(true);
   setStatus('Réfléchit…', 'listening');
@@ -1011,19 +1057,23 @@ async function sendChatMessage(rawText) {
         current_page: seg?.page || 1,
         current_text: seg?.text || '',
         char_name: state.charName,
+        history: historySnapshot,
       }),
     });
     const data = await resp.json();
     stage.setThinking(false);
+    showChatTyping(false);
 
     const reply = data.reply || 'Je n’ai pas bien compris, peux-tu reformuler ?';
-    const spoken = data.spoken_reply || reply.replace(/\*\*/g, '');
+    const spoken = data.spoken_reply || reply.replace(/[*_]+/g, '');
     appendChatBubble('hana', reply, spoken);
+    setStatus('Parle…', 'speaking');
     speakStandalone(spoken, `${state.charName} · Discussion`, data.emotion || 'happy');
   } catch (err) {
     stage.setThinking(false);
+    showChatTyping(false);
     setStatus('Prête à lire', 'idle');
-    appendChatBubble('hana', 'Oups, petite erreur réseau… Réessaie dans une seconde !');
+    appendChatBubble('hana', 'Oups, petite erreur réseau… Réessaie dans une seconde !', null, true);
   }
 }
 
@@ -1343,6 +1393,10 @@ function openMobileTab(mobTab) {
   state.mobileActiveTab = mobTab;
   document.body.classList.remove('mob-zen');
   setFxPopoverOpen(false);
+  if (mobTab === 'stage' || mobTab !== 'chat') {
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) ae.blur();
+  }
 
   document.querySelectorAll('.mob-nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.mobTab === mobTab);
@@ -1363,6 +1417,12 @@ function openMobileTab(mobTab) {
   }
   document.body.classList.add('mob-sheet-open');
   stage.setMobileSheetPeek(true);
+  if (mobTab === 'chat') {
+    requestAnimationFrame(() => {
+      const box = $('chat-messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+  }
 }
 
 // ===== Tab & View Switchers =====
@@ -1884,6 +1944,97 @@ function bindUI() {
     dz.classList.remove('dragover');
     if (e.dataTransfer.files?.[0]) handlePdfUpload(e.dataTransfer.files[0]);
   });
+
+  // Mobile virtual keyboard guard (zero auto-zoom, zero viewport jump, zero overlap)
+  bindMobileKeyboardGuard();
+}
+
+function bindMobileKeyboardGuard() {
+  const isTextField = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const t = (el.type || 'text').toLowerCase();
+      return !['range', 'checkbox', 'radio', 'file', 'button', 'submit'].includes(t);
+    }
+    return false;
+  };
+
+  let blurTimer = null;
+
+  const syncViewport = () => {
+    if (window.innerWidth > 920) {
+      document.body.classList.remove('kb-open');
+      document.documentElement.style.removeProperty('--vvh');
+      document.documentElement.style.removeProperty('--kb-offset');
+      return;
+    }
+
+    const vv = window.visualViewport;
+    const focused = isTextField(document.activeElement);
+    const vvHeight = vv ? vv.height : window.innerHeight;
+    const vvOffsetTop = vv ? vv.offsetTop : 0;
+    const kbHeight = Math.max(0, Math.round(window.innerHeight - vvHeight - vvOffsetTop));
+    const kbVisible = focused || kbHeight > 110;
+
+    if (kbVisible) {
+      clearTimeout(blurTimer);
+      document.documentElement.style.setProperty('--vvh', `${Math.round(vvHeight)}px`);
+      document.documentElement.style.setProperty('--kb-offset', `${kbHeight}px`);
+      document.body.classList.add('kb-open');
+      // Prevent iOS Safari from pushing the fixed full-screen stage upward
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      const box = $('chat-messages');
+      if (box && document.activeElement?.id === 'chat-input') {
+        requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+      }
+    } else {
+      const wasOpen = document.body.classList.contains('kb-open');
+      document.body.classList.remove('kb-open');
+      document.documentElement.style.removeProperty('--vvh');
+      document.documentElement.style.removeProperty('--kb-offset');
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      if (wasOpen && $('panel-chat')?.classList.contains('active')) {
+        const box = $('chat-messages');
+        if (box) {
+          requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 220);
+        }
+      }
+    }
+  };
+
+  document.addEventListener('focusin', (e) => {
+    if (window.innerWidth <= 920 && isTextField(e.target)) {
+      clearTimeout(blurTimer);
+      syncViewport();
+      setTimeout(syncViewport, 120);
+      setTimeout(syncViewport, 320);
+    }
+  });
+
+  document.addEventListener('focusout', (e) => {
+    if (window.innerWidth <= 920 && isTextField(e.target)) {
+      clearTimeout(blurTimer);
+      // Short debounce so tapping Send button doesn't flicker the keyboard layout
+      blurTimer = setTimeout(syncViewport, 140);
+    }
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+  }
+  window.addEventListener('resize', syncViewport);
+
+  // Tapping the chat thread area on mobile dismisses the keyboard naturally to read easily
+  $('chat-messages')?.addEventListener('click', (e) => {
+    if (window.innerWidth <= 920 && !e.target.closest('button')) {
+      const ae = document.activeElement;
+      if (ae && isTextField(ae)) ae.blur();
+    }
+  });
 }
 
 // ===== Boot =====
@@ -1899,6 +2050,14 @@ async function init() {
       applyRealTimeClock(null);
     }
   }, 30000);
+
+  // Quietly warm up anime sky backgrounds in background (zero console preload warnings)
+  setTimeout(() => {
+    ['/img/bg-day.jpg', '/img/bg-sunset.jpg', '/img/bg-night.jpg'].forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, 800);
 
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();
