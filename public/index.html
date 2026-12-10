@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=7" />
+  <link rel="stylesheet" href="/css/style.css?v=8" />
   <script type="importmap">
     {
       "imports": {
@@ -61,6 +61,10 @@
         <canvas id="vrm-canvas"></canvas>
         <div class="tap-fx-layer" id="tap-fx-layer" aria-hidden="true"></div>
         <div class="hana-poke-bubble" id="hana-poke-bubble" aria-live="polite"></div>
+        <div class="live-voice-pill" id="live-voice-pill" aria-live="polite">
+          <span class="live-voice-dot"></span>
+          <span id="live-voice-text">Je t’écoute… parle-moi !</span>
+        </div>
 
         <div class="vrm-loader" id="vrm-loader">
           <div class="spinner"></div>
@@ -78,38 +82,38 @@
             </div>
 
             <div class="hud-group" style="justify-content:flex-end;">
-              <button class="hud-chip" data-cam="portrait" id="cam-portrait">Portrait</button>
-              <button class="hud-chip active" data-cam="bust" id="cam-bust">Buste</button>
-              <button class="hud-chip" data-cam="full" id="cam-full">Corps</button>
+              <button class="hud-chip active" data-scene="auto" id="scene-auto" title="Synchronise tout le décor, la lumière 3D et le site en temps réel avec l’heure">🕒 Temps réel</button>
               <span class="status-badge" id="status-badge">
                 <span class="status-dot" id="status-dot"></span>
                 <span id="status-text">Prête à lire</span>
               </span>
+              <button type="button" class="stage-signature style-script" id="stage-signature" title="Cliquer pour personnaliser ta signature">
+                <span class="sig-text" id="sig-display-text">✦ Rita</span>
+              </button>
             </div>
-          </div>
-
-          <div class="stage-hud-mid">
-            <div class="hud-group" role="group" aria-label="Décor et heure en temps réel">
-              <button class="hud-chip active" data-scene="auto" id="scene-auto" title="Synchronise tout le décor, la lumière 3D et le site en temps réel avec l’heure">🕒 Temps réel</button>
-              <button class="hud-chip" data-scene="day" id="scene-day" title="Bibliothèque ensoleillée Sakura">🌸<span class="scene-lbl"> Matin</span></button>
-              <button class="hud-chip" data-scene="sunset" id="scene-sunset" title="Classe au coucher du soleil">🌇<span class="scene-lbl"> Soir</span></button>
-              <button class="hud-chip" data-scene="night" id="scene-night" title="Bibliothèque étoilée de nuit">🌙<span class="scene-lbl"> Nuit</span></button>
-              <button class="hud-chip" id="btn-stage-fx" title="Personnaliser les effets visuels, l’heure et ma signature">✨ Effets</button>
-              <button class="hud-chip mobile-stage-resize" id="btn-mobile-stage-size" title="Changer la taille d'Hana sur téléphone">↕</button>
-            </div>
-
-            <button type="button" class="stage-signature style-script" id="stage-signature" title="Cliquer pour personnaliser ta signature">
-              <span class="sig-text" id="sig-display-text">✦ Rita</span>
-            </button>
           </div>
         </div>
 
-        <!-- Floating Effects, Real-Time Sky & Personal Signature Studio -->
-        <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Effets, Heure &amp; Signature">
+        <!-- Floating Effects, Character, Real-Time Sky & Personal Signature Studio -->
+        <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Style, Effets &amp; Signature">
           <div class="fx-pop-head">
-            <span>✨ Effets, Heure &amp; Signature</span>
+            <span>✨ Style, Ambiance &amp; Signature</span>
             <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer">✕</button>
           </div>
+
+          <div class="fx-char-row" role="group" aria-label="Personnage &amp; Cadrage">
+            <button type="button" class="fx-style-btn active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana">🌸 Hana</button>
+            <button type="button" class="fx-style-btn" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino">🎀 Shino</button>
+            <button type="button" class="fx-style-btn" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui">✨ Yui</button>
+          </div>
+
+          <div class="fx-char-row" role="group" aria-label="Cadrage caméra">
+            <button type="button" class="fx-style-btn" data-cam="portrait" id="cam-portrait">Portrait</button>
+            <button type="button" class="fx-style-btn active" data-cam="bust" id="cam-bust">Buste</button>
+            <button type="button" class="fx-style-btn" data-cam="full" id="cam-full">Corps</button>
+          </div>
+
+          <div class="fx-divider"></div>
 
           <div class="fx-toggle-grid">
             <button type="button" class="fx-pill on" data-fx="petals"><span>🌸 Pétales</span><span class="fx-state">ON</span></button>
@@ -131,6 +135,11 @@
             <div class="fx-clock-ticks">
               <span>00h 🌙</span><span>07h 🌅</span><span>13h ☀️</span><span>18h 🌇</span><span>23h 🌙</span>
             </div>
+            <div class="fx-char-row" style="margin-top:7px;" role="group" aria-label="Ambiance rapide">
+              <button type="button" class="fx-style-btn" data-scene="day" id="scene-day">🌸 Matin</button>
+              <button type="button" class="fx-style-btn" data-scene="sunset" id="scene-sunset">🌇 Soir</button>
+              <button type="button" class="fx-style-btn" data-scene="night" id="scene-night">🌙 Nuit</button>
+            </div>
           </div>
 
           <div class="fx-divider"></div>
@@ -146,9 +155,9 @@
           </div>
         </div>
 
-        <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (hidden on desktop) -->
+        <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (Ultra-Clean & Simple!) -->
         <div class="mob-top-bar" id="mob-top-bar">
-          <button type="button" class="mob-status-pill" id="mob-status-pill" title="Ouvrir Effets &amp; Heure">
+          <button type="button" class="mob-status-pill" id="mob-status-pill" title="Ouvrir Style &amp; Ambiance">
             <span class="mob-pill-dot" id="mob-pill-dot"></span>
             <span class="mob-pill-name" id="mob-char-label">Hana</span>
             <span class="mob-pill-sep">·</span>
@@ -161,14 +170,6 @@
         </div>
 
         <div class="mob-side-rail" id="mob-side-rail" aria-label="Actions rapides">
-          <button type="button" class="mob-rail-btn" id="mob-btn-char" title="Changer de personnage">
-            <span class="rail-ico">👧</span>
-            <span class="rail-lbl">Perso</span>
-          </button>
-          <button type="button" class="mob-rail-btn" id="mob-btn-fx" title="Effets, heure &amp; signature">
-            <span class="rail-ico">✨</span>
-            <span class="rail-lbl">Effets</span>
-          </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Musique douce Lo-Fi">
             <span class="rail-ico">
               <span class="lofi-note-ico">🎵</span>
@@ -176,9 +177,9 @@
             </span>
             <span class="rail-lbl">Lo-Fi</span>
           </button>
-          <button type="button" class="mob-rail-btn" id="mob-btn-summary" title="Résumé vocal express">
-            <span class="rail-ico">⚡</span>
-            <span class="rail-lbl">Résumé</span>
+          <button type="button" class="mob-rail-btn" id="mob-btn-fx" title="Effets, personnage, heure &amp; signature">
+            <span class="rail-ico">✨</span>
+            <span class="rail-lbl">Style</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-zen" title="Admirer Hana en plein écran pur">
             <span class="rail-ico">👁️</span>
@@ -186,9 +187,9 @@
           </button>
         </div>
 
-        <button type="button" class="mob-zen-exit" id="mob-btn-zen-exit">👁️ Afficher l’interface</button>
+        <button type="button" class="mob-zen-exit" id="mob-btn-zen-exit">👁️ Interface</button>
 
-        <!-- Visual Novel Cinema Subtitles (+ Mobile Floating Playback Capsule) -->
+        <!-- Visual Novel Cinema Subtitles (+ Clean Mobile Floating Playback Capsule) -->
         <div class="subtitle-overlay" id="subtitle-overlay">
           <div class="subtitle-box">
             <div class="subtitle-meta">
@@ -206,7 +207,7 @@
               </div>
             </div>
             <div class="subtitle-text" id="subtitle-text">
-              Coucou ! Appuie sur <strong>Lire</strong> pour qu’on découvre <em>Le Dieu du carnage</em> ensemble ✨
+              Coucou ! Appuie sur <strong>Lire</strong> ou parle-moi au <strong>micro</strong> ✨
             </div>
             <div class="mob-mini-progress">
               <input type="range" id="mob-scrubber" class="mob-scrubber" min="0" max="100" value="0" aria-label="Position dans le livre" />
@@ -220,8 +221,7 @@
               <span id="mob-play-label">Lire</span>
             </button>
             <button type="button" class="mob-ctrl-btn" id="mob-btn-next" title="Réplique suivante">⏭</button>
-            <button type="button" class="mob-ctrl-btn mob-mic-pill" id="mob-btn-mic" title="Parler à Hana au micro">🎙️</button>
-            <button type="button" class="mob-ctrl-btn mob-speed-pill" id="mob-btn-speed" title="Changer la vitesse">1.0×</button>
+            <button type="button" class="mob-ctrl-btn mob-mic-pill" id="mob-btn-mic" title="Parler à Hana en direct au micro">🎙️</button>
           </div>
         </div>
       </div>
@@ -405,7 +405,7 @@
                 <div>
                   <label for="pro-provider" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Moteur</label>
                   <select id="pro-provider" class="phase-select" style="width:100%;max-width:none;">
-                    <option value="edge">Gratuit intégré (Ava / Emma Gen-3 HD)</option>
+                    <option value="edge">Gratuit intégré (Voix Anime Temps Réel HD)</option>
                     <option value="elevenlabs">ElevenLabs (Flash v2.5 · Ultra-Humain)</option>
                     <option value="openai">OpenAI (gpt-4o-mini-tts · Acting Anime VF)</option>
                   </select>
@@ -497,6 +497,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=7"></script>
+  <script type="module" src="/js/app.js?v=8"></script>
 </body>
 </html>

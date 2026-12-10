@@ -2,65 +2,94 @@ export const VOICE_PRESETS = [
   {
     id: 'hana-itsuki',
     label: 'Itsuki · Ultra-Mignonne Anime ✨',
-    voice: 'en-US-AvaMultilingualNeural',
-    tapeFactor: 1.26,
+    voice: 'fr-BE-CharlineNeural',
+    tapeFactor: 1.20,
     baseRateBoost: 2,
-    badge: 'Style Itsuki 🌸',
-    desc: 'Voix d’héroïne d’anime douce, aiguë et ultra-mignonne (style Itsuki Nakano VF), zéro effet robotique',
+    badge: 'Instantanée 🌸',
+    desc: 'Voix d’héroïne d’anime 100 % française, ultra-mignonne, aiguë et rapide (style Itsuki Nakano VF)',
   },
   {
     id: 'yui-ultra-kawaii',
     label: 'Yui · Super Aiguë & Kawaii 🎀',
-    voice: 'en-US-AvaMultilingualNeural',
-    tapeFactor: 1.32,
+    voice: 'fr-BE-CharlineNeural',
+    tapeFactor: 1.27,
     baseRateBoost: 3,
     badge: 'Ultra Aiguë 💫',
-    desc: 'Encore plus aiguë, pétillante et mignonne, façon héroïne kawaii très expressive',
-  },
-  {
-    id: 'emma-anime-joy',
-    label: 'Emma · Anime Pétillante & Joyeuse 🌟',
-    voice: 'en-US-EmmaMultilingualNeural',
-    tapeFactor: 1.25,
-    baseRateBoost: 3,
-    badge: 'Énergique',
-    desc: 'Timbre anime dynamique, joyeux et souriant façon doublage Crunchyroll VF',
-  },
-  {
-    id: 'charline-kawaii-fr',
-    label: 'Shino · 100 % Française Kawaii 🇫🇷',
-    voice: 'fr-BE-CharlineNeural',
-    tapeFactor: 1.25,
-    baseRateBoost: 2,
-    badge: '100 % FR',
-    desc: 'Accent 100 % français natif avec timbre anime aigu, doux et cristallin',
+    desc: 'Encore plus aiguë, pétillante et kawaii façon héroïne d’anime super expressive',
   },
   {
     id: 'eloise-douce-fr',
     label: 'Éloïse · Jeune Fille Douce FR 🌷',
     voice: 'fr-FR-EloiseNeural',
-    tapeFactor: 1.07,
+    tapeFactor: 1.08,
     baseRateBoost: 2,
     badge: 'Douce FR',
-    desc: 'Voix de jeune fille française naturellement douce, tendre et très apaisante',
+    desc: 'Voix de jeune fille française naturellement tendre, douce et très apaisante',
   },
   {
-    id: 'hana-ava-natural',
-    label: 'Ava · Naturelle Posée (Sans Aigu)',
-    voice: 'en-US-AvaMultilingualNeural',
-    tapeFactor: 1.0,
+    id: 'shino-anime-joy',
+    label: 'Shino · Anime Pétillante & Vive 🌟',
+    voice: 'fr-FR-DeniseNeural',
+    tapeFactor: 1.22,
     baseRateBoost: 3,
+    badge: 'Énergique',
+    desc: 'Timbre anime français dynamique et souriant façon doublage Crunchyroll VF',
+  },
+  {
+    id: 'hana-ava-soft',
+    label: 'Ava · Douce Cinéma (Multilingue)',
+    voice: 'en-US-AvaMultilingualNeural',
+    tapeFactor: 1.24,
+    baseRateBoost: 2,
+    badge: 'Cinéma',
+    desc: 'Timbre cinématographique très doux (un peu plus lent à générer)',
+  },
+  {
+    id: 'hana-natural-calm',
+    label: 'Claire · Naturelle Posée (Sans Aigu)',
+    voice: 'fr-BE-CharlineNeural',
+    tapeFactor: 1.0,
+    baseRateBoost: 2,
     badge: 'Naturelle',
-    desc: 'Voix HD naturelle plus posée, si tu préfères une tonalité calme pour réviser',
+    desc: 'Voix HD naturelle plus posée et calme, idéale pour de longues révisions',
   },
 ];
 
 const CAST_VOICE_MAP = {
-  'VÉRONIQUE': { voice: 'en-US-EmmaMultilingualNeural', tapeFactor: 1.18 },
-  'ANNETTE':   { voice: 'en-US-AvaMultilingualNeural', tapeFactor: 1.26 },
+  'VÉRONIQUE': { voice: 'fr-FR-DeniseNeural', tapeFactor: 1.12 },
+  'ANNETTE':   { voice: 'fr-BE-CharlineNeural', tapeFactor: 1.20 },
   'MICHEL':    { voice: 'fr-FR-YvesNeural', tapeFactor: 1.0 },
   'ALAIN':     { voice: 'fr-BE-GerardNeural', tapeFactor: 1.0 },
 };
+
+function splitSentencesForStreaming(text) {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const raw = clean.split(/(?<=[.!?…])\s+/).filter(Boolean);
+  if (raw.length <= 1) return [clean];
+  // Keep sentence 0 super short & snappy for instant start; merge tiny follow-up fragments cleanly
+  const chunks = [];
+  for (let i = 0; i < raw.length; i++) {
+    const s = raw[i];
+    if (chunks.length === 0) {
+      chunks.push(s);
+    } else if (chunks.length > 1 && (chunks[chunks.length - 1].length + s.length < 135)) {
+      chunks[chunks.length - 1] += ' ' + s;
+    } else {
+      chunks.push(s);
+    }
+  }
+  return chunks;
+}
+
+function base64ToBlobUrl(b64, mime = 'audio/mpeg') {
+  const bin = atob(b64);
+  const len = bin.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: mime });
+  return URL.createObjectURL(blob);
+}
 
 export class NeuralTTSPlayer {
   constructor(opts = {}) {
@@ -70,7 +99,7 @@ export class NeuralTTSPlayer {
     this.onEnd = opts.onEnd || (() => {});
     this.onError = opts.onError || (() => {});
 
-    const savedPreset = localStorage.getItem('hana_voice_preset_v2');
+    const savedPreset = localStorage.getItem('hana_voice_preset_v3');
     const validPreset = VOICE_PRESETS.some((p) => p.id === savedPreset) ? savedPreset : 'hana-itsuki';
 
     this.settings = {
@@ -90,6 +119,9 @@ export class NeuralTTSPlayer {
     this.audio = new Audio();
     this.audio.crossOrigin = 'anonymous';
     this.audio.preload = 'auto';
+    this.audio.playsInline = true;
+    this.audio.setAttribute('playsinline', '');
+    this.audio.setAttribute('webkit-playsinline', '');
 
     this.audioCtx = null;
     this.analyser = null;
@@ -107,9 +139,15 @@ export class NeuralTTSPlayer {
     this._playToken = 0;
     this._raf = null;
     this._currentMeta = null;
+    this._streamQueue = [];
+    this._streamBaseMeta = null;
 
     this.audio.addEventListener('ended', () => {
       if (!this.playing) return;
+      if (this._streamQueue.length > 0) {
+        this._playNextStreamChunk(this._playToken);
+        return;
+      }
       this.playing = false;
       this.paused = false;
       this._stopSyncLoop();
@@ -119,6 +157,7 @@ export class NeuralTTSPlayer {
 
     this.audio.addEventListener('error', () => {
       if (!this.playing) return;
+      this._streamQueue = [];
       this.playing = false;
       this._stopSyncLoop();
       this.onAudioLevel(0);
@@ -132,7 +171,7 @@ export class NeuralTTSPlayer {
 
   updateSettings(partial) {
     Object.assign(this.settings, partial);
-    if (partial.presetId !== undefined) localStorage.setItem('hana_voice_preset_v2', this.settings.presetId);
+    if (partial.presetId !== undefined) localStorage.setItem('hana_voice_preset_v3', this.settings.presetId);
     if (partial.provider !== undefined) localStorage.setItem('hana_tts_provider', this.settings.provider);
     if (partial.apiKey !== undefined) localStorage.setItem('hana_tts_apikey', this.settings.apiKey);
     if (partial.customVoiceId !== undefined) localStorage.setItem('hana_tts_voiceid', this.settings.customVoiceId);
@@ -169,7 +208,7 @@ export class NeuralTTSPlayer {
   _resolveVoiceParams(text, speaker, isNarration = false) {
     const preset = this.getPreset();
     let voice = preset.voice;
-    let tapeFactor = preset.tapeFactor ?? 1.26;
+    let tapeFactor = preset.tapeFactor ?? 1.20;
     let ratePct = Math.round((this.settings.rate - 1.0) * 100) + (preset.baseRateBoost || 0);
 
     if (this.settings.castMode && !isNarration && speaker) {
@@ -210,7 +249,7 @@ export class NeuralTTSPlayer {
   }
 
   _cacheKey(text, p) {
-    return `v4|${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.tapeFactor}|${text}`;
+    return `v5|${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.tapeFactor}|${text}`;
   }
 
   async fetchTTS(text, speaker = null, isNarration = false) {
@@ -236,6 +275,7 @@ export class NeuralTTSPlayer {
           provider: p.provider,
           api_key: p.apiKey || null,
           custom_voice_id: p.customVoiceId || null,
+          inline_audio: true,
         }),
       });
       if (!resp.ok) {
@@ -243,17 +283,30 @@ export class NeuralTTSPlayer {
         throw new Error(errObj.detail || `TTS HTTP ${resp.status}`);
       }
       const data = await resp.json();
+      let audioUrl = data.audio_url;
+      let isBlob = false;
+      if (data.audio_b64) {
+        try {
+          audioUrl = base64ToBlobUrl(data.audio_b64, data.audio_mime || 'audio/mpeg');
+          isBlob = true;
+        } catch {}
+      }
       return {
-        audioUrl: data.audio_url,
+        audioUrl,
+        isBlob,
         words: data.words || [],
         duration: data.duration || 0,
       };
     })();
 
     this.cache.set(key, promise);
-    if (this.cache.size > 48) {
+    if (this.cache.size > 64) {
       const firstKey = this.cache.keys().next().value;
+      const oldPromise = this.cache.get(firstKey);
       this.cache.delete(firstKey);
+      oldPromise?.then((r) => {
+        if (r?.isBlob && r.audioUrl) URL.revokeObjectURL(r.audioUrl);
+      }).catch(() => {});
     }
     promise.catch(() => this.cache.delete(key));
     return promise;
@@ -363,20 +416,50 @@ export class NeuralTTSPlayer {
     }
   }
 
-  async speak(text, meta = {}) {
-    const clean = (text || '').trim();
-    if (!clean) {
-      this.onEnd(meta, false);
-      return;
+  async speakStreamed(text, meta = {}) {
+    const chunks = splitSentencesForStreaming(text);
+    if (chunks.length <= 1) {
+      return this.speak(text, meta);
     }
-
     this.stop(true);
     const token = ++this._playToken;
-    this._currentMeta = meta;
+    this._streamBaseMeta = meta;
+    this._currentMeta = { ...meta, displayText: chunks[0], text: chunks[0] };
+    this._streamQueue = chunks.slice(1);
     this.playing = true;
     this.paused = false;
     this.lastWordIdx = -1;
 
+    // Prefetch chunks 1..3 IN PARALLEL immediately while chunk 0 starts!
+    this._streamQueue.slice(0, 3).forEach((ch) => {
+      this.prefetch(ch, meta.speaker, !!meta.isNarration);
+    });
+
+    await this._playChunkNow(chunks[0], this._currentMeta, token);
+  }
+
+  async _playNextStreamChunk(token) {
+    if (token !== this._playToken) return;
+    const nextText = this._streamQueue.shift();
+    if (!nextText) {
+      this.playing = false;
+      this.paused = false;
+      this._stopSyncLoop();
+      this.onAudioLevel(0);
+      this.onEnd(this._currentMeta, false);
+      return;
+    }
+    // Keep next 2 chunks warm ahead of playback
+    this._streamQueue.slice(0, 2).forEach((ch) => {
+      this.prefetch(ch, this._streamBaseMeta?.speaker, !!this._streamBaseMeta?.isNarration);
+    });
+    const chunkMeta = { ...(this._streamBaseMeta || {}), displayText: nextText, text: nextText };
+    this._currentMeta = chunkMeta;
+    this.lastWordIdx = -1;
+    await this._playChunkNow(nextText, chunkMeta, token);
+  }
+
+  async _playChunkNow(clean, meta, token) {
     try {
       const result = await this.fetchTTS(clean, meta.speaker, !!meta.isNarration);
       if (token !== this._playToken) return;
@@ -394,10 +477,29 @@ export class NeuralTTSPlayer {
       this._startSyncLoop(token);
     } catch (err) {
       if (token !== this._playToken) return;
+      this._streamQueue = [];
       console.warn('TTS error:', err);
       this.onError(err);
       this._speakBrowserFallback(clean, meta, token);
     }
+  }
+
+  async speak(text, meta = {}) {
+    const clean = (text || '').trim();
+    if (!clean) {
+      this.onEnd(meta, false);
+      return;
+    }
+
+    this.stop(true);
+    const token = ++this._playToken;
+    this._currentMeta = meta;
+    this._streamQueue = [];
+    this.playing = true;
+    this.paused = false;
+    this.lastWordIdx = -1;
+
+    await this._playChunkNow(clean, meta, token);
   }
 
   _speakBrowserFallback(text, meta, token) {
@@ -470,6 +572,7 @@ export class NeuralTTSPlayer {
   stop(silent = false) {
     this._playToken++;
     this._stopSyncLoop();
+    this._streamQueue = [];
     this.playing = false;
     this.paused = false;
     try {

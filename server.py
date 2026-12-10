@@ -4,6 +4,8 @@ import io
 import json
 import time
 import wave
+import base64
+import shutil
 import hashlib
 import asyncio
 import tempfile
@@ -11,12 +13,15 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+import aiohttp
 import pymupdf
 import edge_tts
 from fastapi import FastAPI, HTTPException, UploadFile, File, Query
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+HAS_FFMPEG = bool(shutil.which("ffmpeg"))
 
 try:
     import numpy as np
@@ -83,17 +88,18 @@ import urllib.error
 
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "en-US-AvaMultilingualNeural"
+    voice: str = "fr-BE-CharlineNeural"
     rate: str = "+2%"
     pitch: str = "+0Hz"
-    tape_factor: float = 1.26       # Pure analog bandlimited tape pitch+formant shift (1.0 = raw, 1.24-1.30 = Itsuki Nakano anime!)
-    anime_fx: bool = False          # Legacy fallback flag (disabled when tape_factor handles zero-buzz anime pitch)
+    tape_factor: float = 1.20       # Pure analog tape pitch+formant shift (1.0 = raw, 1.18-1.24 = Itsuki Nakano native French anime!)
+    anime_fx: bool = False
     formant_ratio: float = 1.0
     pitch_median: float = 240.0
     pitch_range: float = 1.0
     provider: str = "edge"          # "edge" | "elevenlabs" | "openai"
     api_key: Optional[str] = None
     custom_voice_id: Optional[str] = None
+    inline_audio: bool = True       # Return compressed MP3 inline in base64 (eliminates 2nd HTTP round-trip!)
 
 
 def parse_rate_pct(rate: str) -> int:
@@ -272,9 +278,50 @@ def transform_tape_anime_wav(mp3_bytes: bytes, tape_factor: float) -> bytes:
     return buf.getvalue()
 
 
+def transform_tape_anime_mp3(mp3_bytes: bytes, tape_factor: float) -> bytes:
+    """Ultra-fast single-pass C-optimized FFmpeg analog tape resampler -> 64kbps mono MP3 (~10x smaller than WAV, zero robotic buzz!)."""
+    factor = max(0.85, min(1.45, float(tape_factor)))
+    af = (
+        f"asetrate=24000*{factor:.4f},"
+        f"aresample=24000:resampler=soxr,"
+        f"highpass=f=85,"
+        f"equalizer=f=3200:t=q:w=1.2:g=1.8,"
+        f"equalizer=f=7600:t=q:w=1.0:g=2.0,"
+        f"alimiter=limit=0.95"
+    )
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "mp3", "-i", "pipe:0",
+            "-af", af,
+            "-ac", "1", "-ar", "24000",
+            "-c:a", "libmp3lame", "-b:a", "64k",
+            "-f", "mp3", "pipe:1",
+        ],
+        input=mp3_bytes,
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    if len(proc.stdout) < 256:
+        raise ValueError("FFmpeg MP3 output vide")
+    return proc.stdout
+
+
+_EDGE_CONNECTOR: Optional[aiohttp.TCPConnector] = None
+
+
+def get_edge_connector() -> aiohttp.TCPConnector:
+    global _EDGE_CONNECTOR
+    if _EDGE_CONNECTOR is None or _EDGE_CONNECTOR.closed:
+        _EDGE_CONNECTOR = aiohttp.TCPConnector(limit=16, keepalive_timeout=120, ttl_dns_cache=300)
+    return _EDGE_CONNECTOR
+
+
 async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
-    voices_to_try = [voice, voice, "en-US-AvaMultilingualNeural", "fr-BE-CharlineNeural"]
+    voices_to_try = [voice, voice, "fr-BE-CharlineNeural", "fr-FR-DeniseNeural"]
     last_err = None
+    connector = get_edge_connector()
     for idx, v in enumerate(voices_to_try):
         try:
             comm = edge_tts.Communicate(
@@ -283,6 +330,7 @@ async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
                 rate=rate,
                 pitch=pitch,
                 boundary="WordBoundary",
+                connector=connector,
             )
             audio = bytearray()
             words = []
@@ -301,8 +349,106 @@ async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
                 return bytes(audio), words, duration
         except Exception as e:
             last_err = e
-            await asyncio.sleep(0.2 * (idx + 1))
+            await asyncio.sleep(0.18 * (idx + 1))
     raise RuntimeError(f"Échec de synthèse vocale : {last_err}")
+
+
+async def _generate_edge_tts_cached(
+    text: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+    tape_factor: float,
+    inline_audio: bool = True,
+) -> dict:
+    voice = voice if voice in ALLOWED_VOICES else "fr-BE-CharlineNeural"
+    synth_text = text
+    if voice.startswith("en-US-"):
+        if len(text.split()) <= 3:
+            voice = "fr-BE-CharlineNeural"
+        else:
+            synth_text = prep_multilingual_french(text)
+
+    tape_factor = round(max(0.85, min(1.45, float(tape_factor))), 3)
+    can_tape = HAS_FFMPEG or HAS_TAPE_DSP
+    use_tape = bool(can_tape and abs(tape_factor - 1.0) > 0.012)
+
+    target_speed = max(0.60, min(1.75, 1.0 + parse_rate_pct(rate) / 100.0))
+    if use_tape:
+        edge_rate = format_rate_pct(round((target_speed / tape_factor - 1.0) * 100))
+        edge_pitch = "+0Hz"
+    else:
+        edge_rate = sanitize_rate(rate)
+        edge_pitch = sanitize_pitch(pitch)
+
+    use_mp3_tape = bool(use_tape and HAS_FFMPEG)
+    ext = "mp3" if (not use_tape or use_mp3_tape) else "wav"
+    mime = "audio/mpeg" if ext == "mp3" else "audio/wav"
+
+    cache_sig = (
+        f"v5_tape_{ext}|{voice}|{edge_rate}|{tape_factor}|{synth_text}"
+        if use_tape
+        else f"v5_raw|{voice}|{edge_rate}|{edge_pitch}|{synth_text}"
+    )
+    key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
+    audio_path = TTS_CACHE_DIR / f"{key}.{ext}"
+    meta_path = TTS_CACHE_DIR / f"{key}.json"
+
+    if audio_path.exists() and meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        resp = {
+            "audio_url": f"/cache/tts/{key}.{ext}",
+            "audio_mime": mime,
+            "words": meta.get("words", []),
+            "duration": meta.get("duration", 0),
+            "anime_dsp": use_tape,
+            "cached": True,
+        }
+        if inline_audio:
+            raw = audio_path.read_bytes()
+            if len(raw) <= 320_000:
+                resp["audio_b64"] = base64.b64encode(raw).decode("ascii")
+        return resp
+
+    mp3_bytes, words, duration = await synthesize_with_retry(synth_text, voice, edge_rate, edge_pitch)
+
+    out_bytes = mp3_bytes
+    if use_tape:
+        try:
+            if use_mp3_tape:
+                out_bytes = await asyncio.to_thread(transform_tape_anime_mp3, mp3_bytes, tape_factor)
+            else:
+                out_bytes = await asyncio.to_thread(transform_tape_anime_wav, mp3_bytes, tape_factor)
+            words = [
+                {
+                    "text": w["text"],
+                    "start": round(w["start"] / tape_factor, 3),
+                    "duration": round(w["duration"] / tape_factor, 3),
+                }
+                for w in words
+            ]
+            duration = round(duration / tape_factor, 3)
+        except Exception:
+            ext = "mp3"
+            mime = "audio/mpeg"
+            audio_path = TTS_CACHE_DIR / f"{key}.mp3"
+            out_bytes = mp3_bytes
+            use_tape = False
+
+    audio_path.write_bytes(out_bytes)
+    meta_path.write_text(json.dumps({"words": words, "duration": duration}, ensure_ascii=False), encoding="utf-8")
+
+    resp = {
+        "audio_url": f"/cache/tts/{key}.{ext}",
+        "audio_mime": mime,
+        "words": words,
+        "duration": duration,
+        "anime_dsp": use_tape,
+        "cached": False,
+    }
+    if inline_audio and len(out_bytes) <= 320_000:
+        resp["audio_b64"] = base64.b64encode(out_bytes).decode("ascii")
+    return resp
 
 
 @app.post("/api/tts")
@@ -323,7 +469,11 @@ async def api_tts(req: TTSRequest):
         meta_path = TTS_CACHE_DIR / f"{key}.json"
         if mp3_path.exists() and meta_path.exists():
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            return {"audio_url": f"/cache/tts/{key}.mp3", "words": meta.get("words", []), "duration": meta.get("duration", 0), "cached": True}
+            raw = mp3_path.read_bytes()
+            resp = {"audio_url": f"/cache/tts/{key}.mp3", "audio_mime": "audio/mpeg", "words": meta.get("words", []), "duration": meta.get("duration", 0), "cached": True}
+            if req.inline_audio and len(raw) <= 320_000:
+                resp["audio_b64"] = base64.b64encode(raw).decode("ascii")
+            return resp
         try:
             if req.provider == "elevenlabs":
                 mp3_bytes, dur = await asyncio.to_thread(synth_elevenlabs_sync, text, req.api_key, vid)
@@ -332,85 +482,102 @@ async def api_tts(req: TTSRequest):
             words = estimate_word_timings(text, dur)
             mp3_path.write_bytes(mp3_bytes)
             meta_path.write_text(json.dumps({"words": words, "duration": round(dur, 3)}, ensure_ascii=False), encoding="utf-8")
-            return {"audio_url": f"/cache/tts/{key}.mp3", "words": words, "duration": round(dur, 3), "cached": False}
+            resp = {"audio_url": f"/cache/tts/{key}.mp3", "audio_mime": "audio/mpeg", "words": words, "duration": round(dur, 3), "cached": False}
+            if req.inline_audio and len(mp3_bytes) <= 320_000:
+                resp["audio_b64"] = base64.b64encode(mp3_bytes).decode("ascii")
+            return resp
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Erreur {req.provider} : {e}")
 
-    voice = req.voice if req.voice in ALLOWED_VOICES else "en-US-AvaMultilingualNeural"
-    synth_text = text
-    if voice.startswith("en-US-"):
-        if len(text.split()) <= 3:
-            # Tiny 1-3 word lines like "Armé ?", "Muni oui." -> native French with matching cute tape_factor!
-            voice = "fr-BE-CharlineNeural"
-        else:
-            synth_text = prep_multilingual_french(text)
-
-    tape_factor = round(max(0.85, min(1.45, float(req.tape_factor))), 3)
-    use_tape = bool(HAS_TAPE_DSP and abs(tape_factor - 1.0) > 0.012)
-
-    target_speed = max(0.60, min(1.75, 1.0 + parse_rate_pct(req.rate) / 100.0))
-    if use_tape:
-        # Slow down natively inside the neural TTS so tape speed-up lands at the exact natural tempo!
-        edge_rate = format_rate_pct(round((target_speed / tape_factor - 1.0) * 100))
-        edge_pitch = "+0Hz"
-    else:
-        edge_rate = sanitize_rate(req.rate)
-        edge_pitch = sanitize_pitch(req.pitch)
-
-    cache_sig = (
-        f"v4_tape|{voice}|{edge_rate}|{tape_factor}|{synth_text}"
-        if use_tape
-        else f"v4_raw|{voice}|{edge_rate}|{edge_pitch}|{synth_text}"
-    )
-    key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
-    ext = "wav" if use_tape else "mp3"
-    audio_path = TTS_CACHE_DIR / f"{key}.{ext}"
-    meta_path = TTS_CACHE_DIR / f"{key}.json"
-
-    if audio_path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        return {
-            "audio_url": f"/cache/tts/{key}.{ext}",
-            "words": meta.get("words", []),
-            "duration": meta.get("duration", 0),
-            "anime_dsp": use_tape,
-            "cached": True,
-        }
-
     try:
-        mp3_bytes, words, duration = await synthesize_with_retry(synth_text, voice, edge_rate, edge_pitch)
+        return await _generate_edge_tts_cached(
+            text=text,
+            voice=req.voice,
+            rate=req.rate,
+            pitch=req.pitch,
+            tape_factor=req.tape_factor,
+            inline_audio=req.inline_audio,
+        )
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
 
-    out_bytes = mp3_bytes
-    if use_tape:
-        try:
-            out_bytes = await asyncio.to_thread(transform_tape_anime_wav, mp3_bytes, tape_factor)
-            words = [
-                {
-                    "text": w["text"],
-                    "start": round(w["start"] / tape_factor, 3),
-                    "duration": round(w["duration"] / tape_factor, 3),
-                }
-                for w in words
-            ]
-            duration = round(duration / tape_factor, 3)
-        except Exception:
-            ext = "mp3"
-            audio_path = TTS_CACHE_DIR / f"{key}.mp3"
-            out_bytes = mp3_bytes
-            use_tape = False
 
-    audio_path.write_bytes(out_bytes)
-    meta_path.write_text(json.dumps({"words": words, "duration": duration}, ensure_ascii=False), encoding="utf-8")
+async def _prewarm_core_audio():
+    """Silently pre-synthesize opening book lines, poke scold reactions, and summary intro on boot for 0ms instant playback!"""
+    await asyncio.sleep(0.35)
+    sem = asyncio.Semaphore(4)
+    # (text, is_narration) pairs matching tts-player.js _computeProsody exactly for 100% cache hits!
+    items: list[tuple[str, bool]] = [
+        ("Eh ! Arrête et concentre-toi !", True),
+        ("Oh ! J’ai dit arrête ! Concentre-toi sur ton examen !", True),
+        ("Mais tu le fais exprès ? Arrête de me toucher et révise un peu !", True),
+        ("Hmph ! Concentre-toi un peu, sinon je t’interroge tout de suite !", True),
+    ]
+    try:
+        book = load_book("le-dieu-du-carnage")
+        for seg in book.get("segments", [])[:8]:
+            txt = (seg.get("tts_text") or seg.get("text") or "").strip()
+            if txt:
+                items.append((txt, seg.get("type") == "stage_direction"))
+        for step in book.get("study", {}).get("audio_summary_script", [])[:3]:
+            txt = (step.get("text") or "").strip()
+            if txt:
+                first_sent = re.split(r"(?<=[.!?…])\s+", txt)[0]
+                items.append((first_sent, True))
+        # Also pre-warm opening sentence of the top quick-chat replies for instant voice chat!
+        for sample_q in (
+            "salut",
+            "Résume en 30s",
+            "Pourquoi Annette vomit ?",
+            "Symbole du hamster",
+            "Tous les personnages",
+            "Plan d'examen",
+        ):
+            _, spoken, _ = answer_le_dieu_du_carnage(sample_q, book, 8, "", "Hana", [])
+            if spoken:
+                first_chunk = re.split(r"(?<=[.!?…])\s+", spoken.strip())[0]
+                if first_chunk:
+                    items.append((first_chunk, True))
+    except Exception:
+        pass
 
-    return {
-        "audio_url": f"/cache/tts/{key}.{ext}",
-        "words": words,
-        "duration": duration,
-        "anime_dsp": use_tape,
-        "cached": False,
-    }
+    def match_client_rate(txt: str, is_narr: bool) -> str:
+        low = txt.lower()
+        delta = 0
+        if is_narr and re.search(r"silence|flottement|temps|long", low):
+            delta = -6
+        elif is_narr:
+            delta = -2
+        elif "!" in txt and re.search(r"merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi", low):
+            delta = 6
+        elif "!" in txt:
+            delta = 4
+        elif "?" in txt:
+            delta = 2
+        elif re.search(r"pleure|triste|pauvre|désolé|malheur", low):
+            delta = -5
+        return format_rate_pct(2 + delta)
+
+    async def warm_one(t: str, is_narr: bool):
+        async with sem:
+            try:
+                await _generate_edge_tts_cached(
+                    text=t,
+                    voice="fr-BE-CharlineNeural",
+                    rate=match_client_rate(t, is_narr),
+                    pitch="+0Hz",
+                    tape_factor=1.20,
+                    inline_audio=False,
+                )
+            except Exception:
+                pass
+
+    await asyncio.gather(*(warm_one(t, n) for t, n in items))
+
+
+@app.on_event("startup")
+async def on_startup():
+    asyncio.create_task(_prewarm_core_audio())
 
 
 # ===== Books API =====
@@ -977,6 +1144,54 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
     if re.match(r"^(salut|coucou|bonjour|bonsoir|hey|hello|yo|wesh)(\s+(hana|yumi|aiko|toi|miss|la))?[\s!?]*$", q):
         r = f"Coucou ! Je suis **{char_name}** 🌸 Contente de te parler ! Pose-moi n'importe quelle question sur **Le Dieu du carnage** (résumé, personnages, pourquoi Annette vomit, le hamster, un plan d'examen) ou écris **« interroge-moi »** pour t'entraîner !"
         spoken = f"Coucou ! Je suis {char_name}, trop contente de te parler ! Pose-moi n'importe quelle question sur Le Dieu du carnage, ou dis-moi interroge-moi pour t'entraîner !"
+        return r, spoken, "happy"
+
+    if has_any(q, ["flemme", "motive", "fatigue", "marre", "pas envie", "courage", "decourage"]):
+        r = (
+            "Eh oh ! On ne lâche rien maintenant ! 💪🌸 Je sais que réviser c'est fatigant, alors on fait un mini-pacte :\n\n"
+            "• Juste **2 minutes** ensemble maintenant — dis-moi **« interroge-moi »** pour 3 mini-questions faciles !\n"
+            "• Ou appuie sur **🎵 Lo-Fi** et laisse-moi te lire une page tranquillement pendant que tu te détends.\n\n"
+            "Tu vas voir, après 2 minutes c'est déjà plié et tu seras super fier de toi !"
+        )
+        spoken = "Eh oh ! On ne lâche rien ! Je sais que réviser c'est fatigant, alors on fait un petit pacte : juste deux minutes ensemble ! Mets la musique Lo-Fi, laisse-moi te lire tranquillement, ou dis-moi interroge-moi pour trois questions rapides !"
+        return r, spoken, "happy"
+
+    if has_any(q, ["blague", "drole", "rigole", "fais moi rire"]):
+        r = "Tu veux une blague spéciale *Le Dieu du carnage* ? 😆\n\nQu'est-ce qui a survécu à un dîner chez les Houllié sans perdre son calme ? **Ni les tulipes, ni le livre de Kokoschka, ni le portable d'Alain… uniquement Grignote le hamster dans le caniveau !** 🐹✨"
+        spoken = "Tu veux une blague spéciale Le Dieu du carnage ? Qu'est-ce qui a survécu chez les Houllié sans perdre son calme ? Ni les tulipes, ni le portable d'Alain, uniquement Grignote le hamster ! Bon allez, on retourne réviser !"
+        return r, spoken, "happy"
+
+    if has_any(q, ["qui a raison", "qui a tort", "le plus mechant", "plus mechant", "pire personnage", "qui est le pire", "qui gagne"]):
+        r = (
+            "Excellente question de dissertation ! 🎯 La réponse de Yasmina Reza est brillante : **personne n'a raison, et les 4 personnages finissent perdants !**\n\n"
+            "• **Véronique** croit défendre le Bien, mais devient la plus violente et hypocrite.\n"
+            "• **Alain** a raison sur un point (il démasque l'hypocrisie), mais il est froid, égoïste et lâche pour son scandale pharmaceutique.\n"
+            "• **Michel** est sympa en surface, mais lâche avec le hamster.\n"
+            "• **Annette** semble la victime au début, puis détruit le portable et massacre les tulipes.\n\n"
+            "En copie, écris que **chacun incarne tour à tour le « dieu du carnage »** : il n'y a ni héros ni coupable unique !"
+        )
+        spoken = "Super question d'examen ! Chez Yasmina Reza, personne n'a vraiment raison et les quatre finissent perdants. Véronique est hypocrite, Alain est cynique et égoïste, Michel est lâche avec le hamster, et Annette finit par tout casser ! En copie, retiens que chacun devient tour à tour le dieu du carnage."
+        return r, spoken, "happy"
+
+    if has_any(q, ["introduction", "intro", "accroche", "comment commencer ma copie", "comment avoir 20", "fiche de revision", "conseil examen"]):
+        r = (
+            "Voici une **introduction prête à recopier** pour cartonner à ton examen (18–20/20) ! ✍️\n\n"
+            "• **Accroche** : En 2007, Yasmina Reza publie *Le Dieu du carnage*, une comédie grinçante à huis clos devenue un succès mondial (adaptée par Polanski en 2011).\n"
+            "• **Présentation** : Deux couples de parents bourgeois, les Houllié et les Reille, se réunissent pour régler pacifiquement une bagarre entre leurs fils de onze ans — mais la politesse explose en chaos.\n"
+            "• **Problématique** : *Comment Yasmina Reza montre-t-elle que la civilisation et le langage policé ne sont qu'un vernis fragile face à la sauvagerie humaine ?*\n\n"
+            "Tu veux aussi une **conclusion** ou un **plan complet** ?"
+        )
+        spoken = "Voici une introduction béton pour ton examen ! Commence par présenter Yasmina Reza et sa pièce de 2007, explique en une phrase que deux couples bourgeois se réunissent poliment pour leurs fils avant de sombrer dans le chaos, puis pose la problématique : comment la pièce montre-t-elle que la civilisation n'est qu'un vernis fragile face à notre sauvagerie ?"
+        return r, spoken, "happy"
+
+    if has_any(q, ["bourgeois", "bourgeoisie", "satire", "social", "parent", "education", "ironie", "absurde"]):
+        r = (
+            "La **satire de la bourgeoisie** et de la **parentalité moderne** est au cœur de l'ironie de la pièce !\n\n"
+            "• **L'ironie** : Les Houllié et les Reille représentent l'élite urbaine cultivée (livres d'art, Darfour, clafoutis bio, avocat d'affaires), censée donner l'exemple à ses enfants.\n"
+            "• **L'absurde** : Ils se réunissent pour punir un coup de bâton entre gamins de 11 ans… et finissent par s'insulter, frapper leur conjoint et saccager le salon !\n"
+            "• **Idée clé en copie** : Yasmina Reza montre que **le statut social et la culture n'empêchent ni l'immaturité ni la violence**."
+        )
+        spoken = "La satire de la bourgeoisie est géniale à analyser ! Les deux couples incarnent l'élite cultivée censée montrer l'exemple, mais ils se conduisent pire que leurs gamins de onze ans. Yasmina Reza prouve avec ironie que la culture et l'argent ne protègent pas de l'immaturité !"
         return r, spoken, "happy"
 
     # 3. Follow-up awareness ("plus simple", "oui", "en bref", "et ensuite", "et son mari/femme")

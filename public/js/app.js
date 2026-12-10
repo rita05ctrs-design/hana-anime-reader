@@ -1,10 +1,10 @@
-import { AnimeVRMStage } from './vrm-stage.js?v=7';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=7';
+import { AnimeVRMStage } from './vrm-stage.js?v=8';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=8';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
 const POKE_SCOLD_LINES = [
-  { bubble: 'Hé ! Arrête et concentre-toi ! 💢', voice: 'Hé ! Arrête et concentre-toi !' },
+  { bubble: 'Hé ! Arrête et concentre-toi ! 💢', voice: 'Eh ! Arrête et concentre-toi !' },
   { bubble: 'J’ai dit arrête ! Concentre-toi sur ton examen ! 💢', voice: 'Oh ! J’ai dit arrête ! Concentre-toi sur ton examen !' },
   { bubble: 'Arrête de me toucher et révise un peu ! 😳💢', voice: 'Mais tu le fais exprès ? Arrête de me toucher et révise un peu !' },
   { bubble: 'Hmph ! Concentre-toi, sinon je t’interroge ! 💢✨', voice: 'Hmph ! Concentre-toi un peu, sinon je t’interroge tout de suite !' },
@@ -158,6 +158,7 @@ const tts = new NeuralTTSPlayer({
     const { emo, val } = detectEmotion(meta.displayText || meta.text, meta.speaker);
     stage.setEmotion(emo, val);
     setStatus(meta.isBookLine ? 'En lecture…' : 'Parle…', 'speaking');
+    updatePlayButtonUI();
     renderSubtitles(meta.speakerLabel || state.charName, meta.displayText || meta.text, words);
     if (meta.isBookLine && typeof meta.segIndex === 'number') {
       highlightActiveSegment(meta.segIndex, words);
@@ -309,6 +310,8 @@ async function openBook(bookId) {
   initChatWelcome();
   updateProgressUI(0);
   syncPdfToSegment(0);
+  // Pre-warm opening 5 passages into browser RAM for instant 0ms Play!
+  setTimeout(() => prefetchAhead(-1, 5), 600);
 }
 
 function renderBookSegments(filterQuery = '') {
@@ -513,14 +516,16 @@ function getSpeakableText(seg) {
   return seg.tts_text || seg.text || '';
 }
 
-function prefetchAhead(fromIdx) {
+function prefetchAhead(fromIdx, count = 5) {
   const segs = state.book?.segments || [];
-  for (let i = 1; i <= 2; i++) {
+  let queued = 0;
+  for (let i = 1; i <= count + 3 && queued < count; i++) {
     const next = segs[fromIdx + i];
     if (!next) break;
     const txt = getSpeakableText(next);
     if (txt) {
       tts.prefetch(txt, next.speaker, next.type === 'stage_direction');
+      queued++;
     }
   }
 }
@@ -548,7 +553,6 @@ function startReadingFrom(idx) {
   const seg = state.book.segments[targetIdx];
   updateProgressUI(targetIdx);
   syncPdfToSegment(targetIdx);
-  updatePlayButtonUI();
 
   const textToRead = getSpeakableText(seg);
   const speakerLabel = seg.speaker
@@ -563,6 +567,7 @@ function startReadingFrom(idx) {
     speakerLabel,
     displayText: seg.text,
   });
+  updatePlayButtonUI();
 
   prefetchAhead(targetIdx);
 }
@@ -596,6 +601,11 @@ function stopAllSpeech() {
 }
 
 function togglePlayPause() {
+  if (tts.playing && tts._currentMeta?.isPokeScold) {
+    state.resumeBookAfterPoke = null;
+    startReadingFrom(state.currentIndex);
+    return;
+  }
   if (tts.playing && !tts.paused) {
     tts.pause();
     ambientAudio.setDucking(false);
@@ -647,7 +657,7 @@ function speakStandalone(text, label = null, emotionHint = null) {
   state.isPlayingSummary = false;
   state.summaryQueue = [];
   updatePlayButtonUI();
-  tts.speak(text, {
+  tts.speakStreamed(text, {
     isBookLine: false,
     isNarration: true,
     speakerLabel: label || `${state.charName} · Explication`,
@@ -695,15 +705,16 @@ function playNextSummaryItem() {
     return;
   }
   updatePlayButtonUI();
-  tts.speak(item.text, {
+  tts.speakStreamed(item.text, {
     isBookLine: false,
     isNarration: true,
     speakerLabel: `${state.charName} · ${item.title}`,
     displayText: item.text,
   });
-  // Prefetch next summary chunk
+  // Prefetch opening sentence of next summary step
   if (state.summaryQueue[0]) {
-    tts.prefetch(state.summaryQueue[0].text, null, true);
+    const firstSent = (state.summaryQueue[0].text || '').split(/(?<=[.!?…])\s+/)[0];
+    if (firstSent) tts.prefetch(firstSent, null, true);
   }
 }
 
@@ -1123,12 +1134,20 @@ function toggleMicrophone() {
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
 
+  const showLiveVoicePill = (visible, txt = 'Je t’écoute… parle-moi !') => {
+    const pill = $('live-voice-pill');
+    const lbl = $('live-voice-text');
+    if (lbl) lbl.textContent = txt;
+    if (pill) pill.classList.toggle('show', !!visible);
+  };
+
   recognition.onstart = () => {
     isMicRecording = true;
     $('btn-mic')?.classList.add('recording');
     $('mob-btn-mic')?.classList.add('recording');
     stage.setListening(true);
     setStatus('Je t’écoute… 🎙️', 'listening');
+    showLiveVoicePill(true, 'Je t’écoute… parle-moi !');
   };
 
   let finalTranscript = '';
@@ -1139,10 +1158,13 @@ function toggleMicrophone() {
       if (e.results[i].isFinal) finalTranscript += tr;
       else interim += tr;
     }
-    $('chat-input').value = finalTranscript || interim;
+    const live = (finalTranscript || interim).trim();
+    $('chat-input').value = live;
+    if (live) showLiveVoicePill(true, `« ${live} »`);
   };
 
   recognition.onerror = (e) => {
+    showLiveVoicePill(false);
     showToast(`Micro : ${e.error === 'not-allowed' ? 'autorise le micro dans ton navigateur' : e.error}`, 3000);
   };
 
@@ -1152,6 +1174,7 @@ function toggleMicrophone() {
     $('mob-btn-mic')?.classList.remove('recording');
     stage.setListening(false);
     setStatus('Prête à lire', 'idle');
+    showLiveVoicePill(false);
     const q = $('chat-input').value.trim();
     if (q) sendChatMessage(q);
   };
@@ -1547,15 +1570,15 @@ function bindUI() {
     }
   }, { passive: true });
 
-  // Character switcher (Desktop + Mobile quick cycle)
+  // Character switcher (synced across Desktop HUD & Style Popover!)
   const modelBtns = Array.from(document.querySelectorAll('[data-model]'));
   const selectCharacterBtn = (btn) => {
-    modelBtns.forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+    const chosenUrl = btn.dataset.model;
+    modelBtns.forEach((b) => b.classList.toggle('active', b.dataset.model === chosenUrl));
     state.charName = btn.dataset.charName || 'Hana';
     const mobChar = $('mob-char-label');
     if (mobChar) mobChar.textContent = state.charName;
-    stage.loadModel(btn.dataset.model);
+    stage.loadModel(chosenUrl);
   };
   modelBtns.forEach((btn) => {
     btn.addEventListener('click', () => selectCharacterBtn(btn));

@@ -2461,13 +2461,59 @@ body.night .hana-poke-bubble::after {
   border-color: rgba(240, 113, 141, 0.72);
 }
 
+/* Clean horizontal row inside Style/Effects popover (Character, Camera, Scene) */
+.fx-char-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 7px;
+}
+
+/* Live Face-to-Face Voice Call Listening Pill floating above Hana */
+.live-voice-pill {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  z-index: 17;
+  max-width: min(86%, 320px);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(20, 14, 24, 0.88);
+  color: #FFF8F5;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1.5px solid rgba(255, 162, 188, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 0 4px rgba(240, 113, 141, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, 8px, 0) scale(0.92);
+  will-change: transform, opacity;
+  transition: opacity 0.2s ease, transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.live-voice-pill.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+.live-voice-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #FF6E8E;
+  box-shadow: 0 0 10px rgba(255, 110, 142, 0.95);
+  animation: pulseDot 0.75s infinite;
+  flex-shrink: 0;
+}
+
 /* Living rose-gold glow accent on subtitle box while Hana speaks */
 .stage-viewport.is-speaking .subtitle-box {
   border-color: rgba(255, 162, 188, 0.48);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.40), 0 0 22px rgba(240, 113, 141, 0.22), inset 0 1px 0 rgba(255, 224, 234, 0.28);
 }
 
-/* Mobile GPU blur tuning so WebGL + Glass stays locked at silky 60 FPS on iPhone */
+/* Mobile GPU blur tuning + cleaner minimalist stage on phones */
 @media (max-width: 920px) {
   .mob-status-pill,
   .mob-rail-btn .rail-ico,
@@ -2485,7 +2531,16 @@ body.night .hana-poke-bubble::after {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
-  .hana-poke-bubble {
+  #btn-sub-smaller,
+  #btn-sub-larger {
+    display: none;
+  }
+  .mob-side-rail {
+    top: 30%;
+    gap: 13px;
+  }
+  .hana-poke-bubble,
+  .live-voice-pill {
     top: max(56px, calc(env(safe-area-inset-top) + 46px));
     padding: 8px 14px;
     font-size: 13px;
