@@ -26,6 +26,7 @@ export class AnimeVRMStage {
     this.isListening = false;
     this.isThinking = false;
     this.isReadingBook = false;
+    this.isMusicPlaying = false;
     this.audioLevel = 0;
     this.currentWord = '';
     this.targetEmotion = 'relaxed';
@@ -33,10 +34,13 @@ export class AnimeVRMStage {
     this.currentEmotions = { happy: 0, angry: 0, sad: 0, relaxed: 0.25, surprised: 0 };
     this.currentMouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
 
-    // Blink state
+    // Blink & cute reaction state
     this.blinkTimer = 2.4;
     this.blinkPhase = 0; // 0 = open, >0 = blinking
     this.doubleBlinkQueued = false;
+    this._reactTimer = 0;
+    this._reactType = 0;
+    this._reactIndex = 0;
 
     // Camera animation
     this.camAnim = null;
@@ -49,7 +53,7 @@ export class AnimeVRMStage {
     this._initEnvironment();
     this._bindEvents();
 
-    this.clock = new THREE.Clock();
+    this._lastFrameMs = performance.now();
     this.elapsed = 0;
     this._raf = null;
     this._animate();
@@ -79,8 +83,10 @@ export class AnimeVRMStage {
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.target.set(...CAMERA_PRESETS.bust.target);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls.dampingFactor = 0.065;
     this.controls.enablePan = false;
+    // Disable 2-finger canvas zoom on touch phones so Safari NEVER triggers accidental pinch-zoom
+    this.controls.enableZoom = window.innerWidth > 920;
     this.controls.minDistance = 0.85;
     this.controls.maxDistance = 4.2;
     this.controls.minPolarAngle = Math.PI * 0.28;
@@ -337,12 +343,40 @@ export class AnimeVRMStage {
     this.setSceneTheme(isNight ? 'night' : 'day');
   }
 
+  setMusicMode(isPlaying) {
+    this.isMusicPlaying = !!isPlaying;
+    if (this.isMusicPlaying && !this.isSpeaking) {
+      this.setEmotion('happy', 0.42);
+    } else if (!this.isSpeaking) {
+      this.setEmotion('relaxed', 0.25);
+    }
+  }
+
   triggerCuteReaction() {
-    this._reactTimer = 1.4;
-    this.setEmotion('happy', 0.8);
-    setTimeout(() => {
-      if (!this.isSpeaking) this.setEmotion('relaxed', 0.25);
-    }, 1500);
+    this._reactType = this._reactIndex % 3;
+    this._reactIndex++;
+    this._reactTimer = this._reactType === 0 ? 1.85 : 1.45;
+    clearTimeout(this._reactEmoTimeout);
+
+    if (this._reactType === 0) {
+      // Adorable hello wave + big radiant smile
+      this.setEmotion('happy', 0.82);
+    } else if (this._reactType === 1) {
+      // Cheerful bounce + happy wink/smile
+      this.setEmotion('happy', 0.78);
+    } else {
+      // Cute shy surprise -> sweet smile
+      this.setEmotion('surprised', 0.58);
+      setTimeout(() => {
+        if (!this.isSpeaking) this.setEmotion('happy', 0.65);
+      }, 420);
+    }
+
+    this._reactEmoTimeout = setTimeout(() => {
+      if (!this.isSpeaking) {
+        this.setEmotion(this.isMusicPlaying ? 'happy' : 'relaxed', this.isMusicPlaying ? 0.42 : 0.25);
+      }
+    }, 1850);
   }
 
   _bindEvents() {
@@ -354,6 +388,7 @@ export class AnimeVRMStage {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
+      this.controls.enableZoom = window.innerWidth > 920;
       const isPortrait = this.camera.aspect < 0.72;
       if (this.vrm && this._lastPortraitMode !== isPortrait) {
         this._lastPortraitMode = isPortrait;
@@ -456,6 +491,13 @@ export class AnimeVRMStage {
         this._headY = THREE.MathUtils.clamp(headPos.y, 1.15, 1.65);
         this._lastPortraitMode = this.camera.aspect < 0.72;
         this._recalibrateCameraPresets(false);
+        // Silky entrance glide-in from slightly further back
+        const targetPreset = (this._lastPortraitMode && this._mobileSheetPeek) ? 'sheetPeek' : (this._activePreset || 'bust');
+        const dest = CAMERA_PRESETS[targetPreset] || CAMERA_PRESETS.bust;
+        this.camera.position.set(dest.pos[0], dest.pos[1] + 0.08, dest.pos[2] + 0.34);
+        this.controls.update();
+        this.setCameraPreset(targetPreset, true, true);
+        if (this.camAnim) this.camAnim.duration = 0.92;
       }
 
       // Greet with a warm smile!
@@ -591,76 +633,91 @@ export class AnimeVRMStage {
     if (!this.vrm || !this.vrm.humanoid) return;
     const h = this.vrm.humanoid;
     const bone = (name) => h.getNormalizedBoneNode(name);
+    const damp = (speed) => 1 - Math.exp(-speed * dt);
 
-    // Subtle breathing cycle
+    // Subtle breathing + gentle 75 BPM Lo-Fi music groove!
     const breath = Math.sin(t * 1.85);
     const sway = Math.sin(t * 0.72);
+    const grooveBeat = this.isMusicPlaying ? Math.sin(t * (Math.PI * 2 * (75 / 60))) : 0;
+    const grooveSway = this.isMusicPlaying ? Math.sin(t * (Math.PI * (75 / 60))) : 0;
     const speakPulse = this.isSpeaking ? Math.sin(t * 4.2) * (0.25 + this.audioLevel * 0.75) : 0;
 
-    // Spine & chest breathing + gentle natural posture shift
+    // Head/body reaction envelope (smooth bell curve 0 -> 1 -> 0)
+    if (this._reactTimer > 0) this._reactTimer = Math.max(0, this._reactTimer - dt);
+    const reactDur = this._reactType === 0 ? 1.85 : 1.45;
+    const reactEnv = this._reactTimer > 0 ? Math.sin((this._reactTimer / reactDur) * Math.PI) : 0;
+    const isWave = this._reactTimer > 0 && this._reactType === 0;
+    const isBounce = this._reactTimer > 0 && this._reactType === 1;
+    const isShy = this._reactTimer > 0 && this._reactType === 2;
+
+    // Spine & chest breathing + Lo-Fi sway + happy micro-bounce
     const spine = bone('spine');
     if (spine) {
-      spine.rotation.x = 0.02 + breath * 0.012 + (this.isReadingBook ? 0.035 : 0);
-      spine.rotation.z = sway * 0.018;
-      spine.rotation.y = Math.sin(t * 0.45) * 0.025;
+      const targetSX = 0.02 + breath * 0.012 + (this.isReadingBook ? 0.035 : 0) + Math.abs(grooveBeat) * 0.012 - (isBounce ? reactEnv * 0.04 : 0);
+      const targetSZ = sway * 0.018 + grooveSway * 0.034 + (isWave ? -reactEnv * 0.04 : 0);
+      const targetSY = Math.sin(t * 0.45) * 0.025 + grooveSway * 0.022;
+      spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, targetSX, damp(7));
+      spine.rotation.z = THREE.MathUtils.lerp(spine.rotation.z, targetSZ, damp(7));
+      spine.rotation.y = THREE.MathUtils.lerp(spine.rotation.y, targetSY, damp(6));
     }
     const chest = bone('chest') || bone('upperChest');
     if (chest) {
-      chest.rotation.x = breath * 0.016;
-      chest.rotation.z = sway * 0.012;
+      chest.rotation.x = breath * 0.016 + Math.abs(grooveBeat) * 0.008;
+      chest.rotation.z = sway * 0.012 + grooveSway * 0.018;
     }
-
-    // Head animation: warm, curious, expressive!
-    if (this._reactTimer > 0) this._reactTimer = Math.max(0, this._reactTimer - dt);
-    const reactPulse = this._reactTimer > 0 ? Math.sin(this._reactTimer * Math.PI * 1.4) : 0;
 
     const head = bone('head');
     const neck = bone('neck');
     if (head) {
-      let targetHeadX = breath * 0.018 - reactPulse * 0.06;
-      let targetHeadY = Math.sin(t * 0.55) * 0.05 + this.pointerNDC.x * 0.09;
-      let targetHeadZ = Math.sin(t * 0.68) * 0.038 + reactPulse * 0.14;
+      let targetHeadX = breath * 0.018 + grooveBeat * 0.036;
+      let targetHeadY = Math.sin(t * 0.55) * 0.055 + this.pointerNDC.x * 0.09;
+      let targetHeadZ = Math.sin(t * 0.68) * 0.04 + grooveSway * 0.055;
 
-      if (this.isThinking) {
+      if (isWave) {
+        targetHeadZ = 0.14 * reactEnv;
+        targetHeadX = -0.05 * reactEnv;
+      } else if (isBounce) {
+        targetHeadX = Math.sin(t * 11) * 0.075 * reactEnv;
+        targetHeadZ = -0.09 * reactEnv;
+      } else if (isShy) {
+        targetHeadZ = -0.15 * reactEnv;
+        targetHeadY = 0.14 * reactEnv;
+        targetHeadX = 0.06 * reactEnv;
+      } else if (this.isThinking) {
         targetHeadZ = 0.14;
         targetHeadY = 0.12;
         targetHeadX = -0.06;
       } else if (this.isListening) {
-        targetHeadZ = -0.08 + Math.sin(t * 2.1) * 0.02;
+        targetHeadZ = -0.08 + Math.sin(t * 2.1) * 0.025;
         targetHeadX = 0.05;
         targetHeadY = 0.03;
       } else if (this.isReadingBook) {
-        // Glances gently toward book and nods expressively on words
         targetHeadX = 0.09 + speakPulse * 0.045;
         targetHeadY = Math.sin(t * 0.85) * 0.065;
         targetHeadZ = Math.sin(t * 1.1) * 0.045;
       } else if (this.isSpeaking) {
-        // Talking directly to user (Q&A / Summary)
         targetHeadX = -0.01 + speakPulse * 0.055;
         targetHeadY = Math.sin(t * 1.2) * 0.075 + this.pointerNDC.x * 0.06;
         targetHeadZ = Math.sin(t * 0.95) * 0.06;
       }
 
-      const k = Math.min(1, dt * 6);
+      const k = damp(7.5);
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, targetHeadX, k);
       head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, targetHeadY, k);
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, targetHeadZ, k);
     }
     if (neck) {
-      neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, this.isReadingBook ? 0.04 : 0, Math.min(1, dt * 5));
+      neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, this.isReadingBook ? 0.04 : 0, damp(6));
     }
 
     // Shoulders & Arms — natural cute arms-down posture for BOTH VRM 1.0 (Hana) and VRM 0.x (Shino / Yui)!
-    // In @pixiv/three-vrm v3:
-    //  - VRM 1.0 normalized rig: leftUpperArm.rotation.z = -1.16 lowers left arm, rightUpperArm.rotation.z = +1.16 lowers right arm.
-    //  - VRM 0.x normalized rig (rotated 180 deg by rotateVRM0): opposite Z sign (+1.16 lowers left arm, -1.16 lowers right arm)!
     const isVrm0 = this.vrm.meta?.metaVersion === '0';
     const armSign = isVrm0 ? -1 : 1;
 
     const leftShoulder = bone('leftShoulder');
     const rightShoulder = bone('rightShoulder');
-    if (leftShoulder) leftShoulder.rotation.z = armSign * (-0.06 - breath * 0.012);
-    if (rightShoulder) rightShoulder.rotation.z = armSign * (0.06 + breath * 0.012);
+    if (leftShoulder) leftShoulder.rotation.z = armSign * (-0.06 - breath * 0.012 + (isShy ? reactEnv * 0.08 : 0));
+    if (rightShoulder) rightShoulder.rotation.z = armSign * (0.06 + breath * 0.012 - (isShy ? reactEnv * 0.08 : 0));
 
     const lUpper = bone('leftUpperArm');
     const rUpper = bone('rightUpperArm');
@@ -669,40 +726,47 @@ export class AnimeVRMStage {
     const lHand = bone('leftHand');
     const rHand = bone('rightHand');
 
-    // Subtle expressive hand/arm gestures when speaking
-    const gesture = this.isSpeaking ? Math.sin(t * 2.4) * 0.08 * (0.4 + this.audioLevel) : 0;
-    const gesture2 = this.isSpeaking ? Math.cos(t * 1.9) * 0.06 * (0.4 + this.audioLevel) : 0;
+    const gesture = this.isSpeaking ? Math.sin(t * 2.4) * 0.08 * (0.4 + this.audioLevel) : (this.isMusicPlaying ? grooveSway * 0.045 : 0);
+    const gesture2 = this.isSpeaking ? Math.cos(t * 1.9) * 0.06 * (0.4 + this.audioLevel) : (this.isMusicPlaying ? -grooveSway * 0.045 : 0);
+    const waveOsc = isWave ? Math.sin(t * 9.5) * 0.24 * reactEnv : 0;
 
     if (lUpper) {
-      lUpper.rotation.z = THREE.MathUtils.lerp(lUpper.rotation.z, armSign * (-1.16 + breath * 0.018 + gesture * 0.5), Math.min(1, dt * 6));
-      lUpper.rotation.x = THREE.MathUtils.lerp(lUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.14 + gesture : 0)), Math.min(1, dt * 5));
-      lUpper.rotation.y = THREE.MathUtils.lerp(lUpper.rotation.y, -0.12, Math.min(1, dt * 5));
+      lUpper.rotation.z = THREE.MathUtils.lerp(lUpper.rotation.z, armSign * (-1.16 + breath * 0.018 + gesture * 0.5), damp(7));
+      lUpper.rotation.x = THREE.MathUtils.lerp(lUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.14 + gesture : 0)), damp(6));
+      lUpper.rotation.y = THREE.MathUtils.lerp(lUpper.rotation.y, -0.12, damp(6));
     }
     if (rUpper) {
-      rUpper.rotation.z = THREE.MathUtils.lerp(rUpper.rotation.z, armSign * (1.16 - breath * 0.018 - gesture2 * 0.5), Math.min(1, dt * 6));
-      rUpper.rotation.x = THREE.MathUtils.lerp(rUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.12 - gesture2 : 0)), Math.min(1, dt * 5));
-      rUpper.rotation.y = THREE.MathUtils.lerp(rUpper.rotation.y, 0.12, Math.min(1, dt * 5));
+      // During wave reaction, smoothly lift right arm gently to wave hello!
+      const waveZ = isWave ? (1.16 - 0.78 * reactEnv) : (1.16 - breath * 0.018 - gesture2 * 0.5);
+      const waveX = isWave ? (0.14 + 0.34 * reactEnv) : (0.14 + (this.isSpeaking ? 0.12 - gesture2 : 0));
+      rUpper.rotation.z = THREE.MathUtils.lerp(rUpper.rotation.z, armSign * waveZ, damp(8.5));
+      rUpper.rotation.x = THREE.MathUtils.lerp(rUpper.rotation.x, armSign * waveX, damp(8));
+      rUpper.rotation.y = THREE.MathUtils.lerp(rUpper.rotation.y, isWave ? 0.30 * reactEnv : 0.12, damp(7));
     }
     if (lLower) {
-      lLower.rotation.y = THREE.MathUtils.lerp(lLower.rotation.y, this.isSpeaking ? -0.36 - Math.abs(gesture) * 1.0 : -0.22, Math.min(1, dt * 6));
-      lLower.rotation.z = THREE.MathUtils.lerp(lLower.rotation.z, armSign * -0.10, Math.min(1, dt * 6));
+      lLower.rotation.y = THREE.MathUtils.lerp(lLower.rotation.y, this.isSpeaking ? -0.36 - Math.abs(gesture) * 1.0 : -0.22, damp(7));
+      lLower.rotation.z = THREE.MathUtils.lerp(lLower.rotation.z, armSign * -0.10, damp(7));
     }
     if (rLower) {
-      rLower.rotation.y = THREE.MathUtils.lerp(rLower.rotation.y, this.isSpeaking ? 0.36 + Math.abs(gesture2) * 1.0 : 0.22, Math.min(1, dt * 6));
-      rLower.rotation.z = THREE.MathUtils.lerp(rLower.rotation.z, armSign * 0.10, Math.min(1, dt * 6));
+      const targetRLY = isWave ? (1.05 * reactEnv + waveOsc) : (this.isSpeaking ? 0.36 + Math.abs(gesture2) * 1.0 : 0.22);
+      const targetRLZ = isWave ? armSign * (0.35 * reactEnv + waveOsc * 0.5) : armSign * 0.10;
+      rLower.rotation.y = THREE.MathUtils.lerp(rLower.rotation.y, targetRLY, damp(9));
+      rLower.rotation.z = THREE.MathUtils.lerp(rLower.rotation.z, targetRLZ, damp(9));
     }
     if (lHand) {
       lHand.rotation.z = armSign * (-0.05 + gesture * 0.35);
     }
     if (rHand) {
-      rHand.rotation.z = armSign * (0.05 - gesture2 * 0.35);
+      rHand.rotation.z = armSign * (0.05 - gesture2 * 0.35 + waveOsc * 1.2);
     }
 
-    // Subtle eye LookAt target movement
-    const targetX = this.pointerNDC.x * 0.45 + (this.isThinking ? 0.65 : 0);
-    const targetY = 1.38 + this.pointerNDC.y * 0.22 + (this.isReadingBook ? -0.28 : 0.02) + (this.isThinking ? 0.2 : 0);
-    this.lookAtTarget.position.x = THREE.MathUtils.lerp(this.lookAtTarget.position.x, targetX, Math.min(1, dt * 4));
-    this.lookAtTarget.position.y = THREE.MathUtils.lerp(this.lookAtTarget.position.y, targetY, Math.min(1, dt * 4));
+    // Subtle organic eye LookAt target movement (lively on phones even without a mouse cursor!)
+    const organicEyeX = Math.sin(t * 0.42) * 0.14 + Math.sin(t * 0.91) * 0.05;
+    const organicEyeY = Math.cos(t * 0.36) * 0.04;
+    const targetX = this.pointerNDC.x * 0.45 + organicEyeX + (this.isThinking ? 0.65 : 0);
+    const targetY = 1.38 + this.pointerNDC.y * 0.22 + organicEyeY + (this.isReadingBook ? -0.28 : 0.02) + (this.isThinking ? 0.2 : 0);
+    this.lookAtTarget.position.x = THREE.MathUtils.lerp(this.lookAtTarget.position.x, targetX, damp(5));
+    this.lookAtTarget.position.y = THREE.MathUtils.lerp(this.lookAtTarget.position.y, targetY, damp(5));
   }
 
   _updateExpressions(t, dt) {
@@ -735,8 +799,8 @@ export class AnimeVRMStage {
     const effectiveBlink = Math.max(0, blinkVal * (1 - happyWeight * 0.65));
     try { em.setValue('blink', effectiveBlink); } catch {}
 
-    // 2. Smooth emotional blending
-    const emoSpeed = Math.min(1, dt * 4.5);
+    // 2. Smooth emotional blending (frame-rate independent for 60Hz & 120Hz!)
+    const emoSpeed = 1 - Math.exp(-5.5 * dt);
     for (const name of EMOTION_NAMES) {
       const target = name === this.targetEmotion ? this.emotionIntensity : 0;
       this.currentEmotions[name] = THREE.MathUtils.lerp(this.currentEmotions[name] || 0, target, emoSpeed);
@@ -744,9 +808,8 @@ export class AnimeVRMStage {
     }
 
     // 3. Phoneme + Audio-envelope Real-Time Lip Sync
-    const lipSpeed = Math.min(1, dt * 22);
+    const lipSpeed = 1 - Math.exp(-24 * dt);
     if (this.isSpeaking) {
-      // Combine live audio RMS energy with subtle natural syllable modulation
       const synthRipple = 0.55 + 0.45 * Math.sin(t * 17.5 + Math.cos(t * 7.3));
       const openness = this.audioLevel > 0.02
         ? THREE.MathUtils.clamp(this.audioLevel * 1.35, 0.08, 0.92)
@@ -758,8 +821,9 @@ export class AnimeVRMStage {
         try { em.setValue(v, this.currentMouth[v]); } catch {}
       }
     } else {
+      const closeSpeed = 1 - Math.exp(-15 * dt);
       for (const v of PHONEME_VOWELS) {
-        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, 0, Math.min(1, dt * 14));
+        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, 0, closeSpeed);
         try { em.setValue(v, this.currentMouth[v]); } catch {}
       }
     }
@@ -821,18 +885,19 @@ export class AnimeVRMStage {
 
   _animate() {
     this._raf = requestAnimationFrame(() => this._animate());
-    if (document.hidden) {
-      this.clock.getDelta();
-      return;
-    }
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const nowMs = performance.now();
+    const rawDt = (nowMs - this._lastFrameMs) / 1000;
+    this._lastFrameMs = nowMs;
+    if (document.hidden) return;
+
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsed += dt;
 
-    // Camera preset smooth transition
+    // Camera preset smooth quintic ease-out transition
     if (this.camAnim) {
       this.camAnim.t += dt / this.camAnim.duration;
       const p = Math.min(1, this.camAnim.t);
-      const ease = 1 - Math.pow(1 - p, 3);
+      const ease = 1 - Math.pow(1 - p, 4);
       this.camera.position.lerpVectors(this.camAnim.startPos, this.camAnim.endPos, ease);
       this.controls.target.lerpVectors(this.camAnim.startTarget, this.camAnim.endTarget, ease);
       if (p >= 1) this.camAnim = null;
@@ -852,6 +917,7 @@ export class AnimeVRMStage {
 
   dispose() {
     if (this._raf) cancelAnimationFrame(this._raf);
+    clearTimeout(this._reactEmoTimeout);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('pointermove', this._onPointerMove);
     this._resizeObserver?.disconnect();

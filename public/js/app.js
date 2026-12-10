@@ -1,5 +1,5 @@
-import { AnimeVRMStage } from './vrm-stage.js';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js';
+import { AnimeVRMStage } from './vrm-stage.js?v=6';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=6';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
@@ -142,6 +142,7 @@ const stage = new AnimeVRMStage($('vrm-canvas'), {
 const tts = new NeuralTTSPlayer({
   onStart: (meta, words) => {
     stage.setSpeaking(true, !!meta.isBookLine);
+    ambientAudio.setDucking(true);
     $('stage-viewport')?.classList.add('is-speaking');
     $('voice-wave')?.classList.add('active');
     const { emo, val } = detectEmotion(meta.displayText || meta.text, meta.speaker);
@@ -175,11 +176,12 @@ const tts = new NeuralTTSPlayer({
       playNextSummaryItem();
       return;
     }
+    ambientAudio.setDucking(false);
     state.isReadingBook = false;
     state.isPlayingSummary = false;
     updatePlayButtonUI();
     setStatus('Prête à lire', 'idle');
-    stage.setEmotion('relaxed', 0.25);
+    stage.setEmotion(ambientAudio.enabled ? 'happy' : 'relaxed', ambientAudio.enabled ? 0.42 : 0.25);
   },
   onError: (err) => {
     showToast(err.message || 'Problème audio', 3000);
@@ -566,6 +568,7 @@ function stopAllSpeech() {
   state.isPlayingSummary = false;
   state.summaryQueue = [];
   tts.stop();
+  ambientAudio.setDucking(false);
   stage.setSpeaking(false, false);
   $('stage-viewport')?.classList.remove('is-speaking');
   $('voice-wave')?.classList.remove('active');
@@ -576,6 +579,7 @@ function stopAllSpeech() {
 function togglePlayPause() {
   if (tts.playing && !tts.paused) {
     tts.pause();
+    ambientAudio.setDucking(false);
     stage.setSpeaking(false, false);
     $('stage-viewport')?.classList.remove('is-speaking');
     $('voice-wave')?.classList.remove('active');
@@ -585,6 +589,7 @@ function togglePlayPause() {
   }
   if (tts.paused) {
     tts.resume();
+    ambientAudio.setDucking(true);
     stage.setSpeaking(true, state.isReadingBook);
     $('stage-viewport')?.classList.add('is-speaking');
     $('voice-wave')?.classList.add('active');
@@ -1543,7 +1548,38 @@ function bindUI() {
     if (nextBtn) selectCharacterBtn(nextBtn);
   });
 
-  // Cute reaction when clicking gently (not dragging) on the 3D anime character
+  // Cute reaction + delicate GPU sakura/sparkle burst when tapping gently on Hana
+  const spawnTapBurst = (clientX, clientY) => {
+    const layer = $('tap-fx-layer');
+    if (!layer) return;
+    const rect = layer.getBoundingClientRect();
+    const x0 = clientX - rect.left;
+    const y0 = clientY - rect.top;
+    const glyphs = ['🌸', '✦', '♡', '✨', '🌸', '✧', '♡'];
+    const colors = ['#FFB6CE', '#FFE49E', '#FF8AA4', '#FFFFFF', '#FFD0DC', '#FFF0B8', '#FFA3BC'];
+    for (let i = 0; i < 7; i++) {
+      const p = document.createElement('span');
+      p.className = 'tap-fx-particle';
+      p.textContent = glyphs[i % glyphs.length];
+      const angle = (-Math.PI / 2) + ((i - 3) * 0.34) + (Math.random() - 0.5) * 0.22;
+      const dist = 54 + Math.random() * 58;
+      const dx = Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist - 18;
+      const rot = (Math.random() - 0.5) * 90;
+      const dur = 760 + Math.round(Math.random() * 280);
+      p.style.color = colors[i % colors.length];
+      p.style.fontSize = `${13 + Math.round(Math.random() * 8)}px`;
+      p.style.setProperty('--x0', `${Math.round(x0 - 8)}px`);
+      p.style.setProperty('--y0', `${Math.round(y0 - 8)}px`);
+      p.style.setProperty('--dx', `${Math.round(dx)}px`);
+      p.style.setProperty('--dy', `${Math.round(dy)}px`);
+      p.style.setProperty('--rot', `${Math.round(rot)}deg`);
+      p.style.setProperty('--dur', `${dur}ms`);
+      layer.appendChild(p);
+      setTimeout(() => p.remove(), dur + 40);
+    }
+  };
+
   let downX = 0;
   let downY = 0;
   $('vrm-canvas').addEventListener('pointerdown', (e) => {
@@ -1551,12 +1587,13 @@ function bindUI() {
     downY = e.clientY;
   });
   $('vrm-canvas').addEventListener('pointerup', (e) => {
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) < 8) {
       if (document.body.classList.contains('mob-zen')) {
         document.body.classList.remove('mob-zen');
         return;
       }
       stage.triggerCuteReaction();
+      spawnTapBurst(e.clientX, e.clientY);
     }
   });
 
@@ -1684,13 +1721,21 @@ function bindUI() {
     $('btn-cinema').classList.toggle('active', state.cinemaMode);
   });
 
-  // Cozy Lo-Fi Anime Study Ambience toggle (Desktop + Mobile Rail)
+  // Cozy Lo-Fi Anime Study Ambience toggle (Desktop + Mobile Rail — works on iPhone even in Silent Mode!)
+  const syncLofiUI = (isOn, err = null) => {
+    $('btn-ambient')?.classList.toggle('active', isOn);
+    if ($('btn-ambient')) $('btn-ambient').textContent = isOn ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
+    $('mob-btn-lofi')?.classList.toggle('active', isOn);
+    $('stage-viewport')?.classList.toggle('is-lofi', isOn);
+    stage.setMusicMode(isOn);
+    if (err) {
+      showToast('Appuie encore une fois sur Lo-Fi pour lancer la musique 🎵', 2800);
+    }
+  };
   const toggleLofi = () => {
-    const on = ambientAudio.toggle();
-    $('btn-ambient')?.classList.toggle('active', on);
-    if ($('btn-ambient')) $('btn-ambient').textContent = on ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
-    $('mob-btn-lofi')?.classList.toggle('active', on);
-    showToast(on ? 'Ambiance musicale douce activée 🎵' : 'Ambiance musicale coupée');
+    const turningOn = ambientAudio.toggle(syncLofiUI);
+    syncLofiUI(turningOn);
+    showToast(turningOn ? 'Musique Lo-Fi Anime activée 🎵✨' : 'Musique Lo-Fi coupée');
   };
   $('btn-ambient')?.addEventListener('click', toggleLofi);
   $('mob-btn-lofi')?.addEventListener('click', toggleLofi);
@@ -1999,7 +2044,7 @@ function bindMobileKeyboardGuard() {
         const box = $('chat-messages');
         if (box) {
           requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
-          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 220);
+          setTimeout(() => { box.scrollTop = box.scrollHeight; }, 320);
         }
       }
     }
@@ -2035,6 +2080,38 @@ function bindMobileKeyboardGuard() {
       if (ae && isTextField(ae)) ae.blur();
     }
   });
+
+  // ===== BULLETPROOF iOS SAFARI / MOBILE ANTI-ZOOM FORTRESS =====
+  // 1. Block native iOS Safari pinch-to-zoom gestures (Safari ignores user-scalable=no since iOS 10!)
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+    document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  });
+
+  // 2. Block any accidental 2-finger pinch zoom anywhere on the screen
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+
+  // 3. Block accidental double-tap browser zoom on rapid taps (keeps inputs & skip buttons snappy)
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    const now = Date.now();
+    const t = e.target;
+    const isTextOrSkip = t && t.closest('input, textarea, select, #btn-prev, #btn-next, #mob-btn-prev, #mob-btn-next');
+    if (now - lastTouchEnd <= 300 && !isTextOrSkip) {
+      e.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+
+  document.addEventListener('dblclick', (e) => {
+    if (!e.target?.closest('input, textarea')) {
+      e.preventDefault();
+    }
+  }, { passive: false });
 }
 
 // ===== Boot =====

@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#D94B6A" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/style.css?v=6" />
   <script type="importmap">
     {
       "imports": {
@@ -59,6 +59,7 @@
         <div class="stage-aura" id="stage-aura" aria-hidden="true"></div>
         <div class="stage-vignette" aria-hidden="true"></div>
         <canvas id="vrm-canvas"></canvas>
+        <div class="tap-fx-layer" id="tap-fx-layer" aria-hidden="true"></div>
 
         <div class="vrm-loader" id="vrm-loader">
           <div class="spinner"></div>
@@ -168,7 +169,10 @@
             <span class="rail-lbl">Effets</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Musique douce Lo-Fi">
-            <span class="rail-ico">🎵</span>
+            <span class="rail-ico">
+              <span class="lofi-note-ico">🎵</span>
+              <span class="lofi-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+            </span>
             <span class="rail-lbl">Lo-Fi</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-summary" title="Résumé vocal express">
@@ -492,6 +496,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/app.js?v=6"></script>
 </body>
 </html>

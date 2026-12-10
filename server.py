@@ -1381,14 +1381,30 @@ def serve_manifest():
 
 
 # ===== Static Mounts =====
+(PUBLIC_DIR / "audio").mkdir(parents=True, exist_ok=True)
 app.mount("/cache/tts", StaticFiles(directory=str(TTS_CACHE_DIR)), name="tts_cache")
 app.mount("/models", StaticFiles(directory=str(PUBLIC_DIR / "models")), name="models")
 app.mount("/vendor", StaticFiles(directory=str(PUBLIC_DIR / "vendor")), name="vendor")
+app.mount("/audio", StaticFiles(directory=str(PUBLIC_DIR / "audio")), name="audio")
 app.mount("/img", StaticFiles(directory=str(PUBLIC_DIR / "img")), name="img")
 app.mount("/css", StaticFiles(directory=str(PUBLIC_DIR / "css")), name="css")
 app.mount("/js", StaticFiles(directory=str(PUBLIC_DIR / "js")), name="js")
 
 
+@app.middleware("http")
+async def smart_cache_headers(request, call_next):
+    response = await call_next(request)
+    p = request.url.path
+    if p == "/" or p.startswith("/css/") or p.startswith("/js/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    elif p.startswith("/audio/") or p.startswith("/img/") or p.startswith("/models/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=604800")
+    return response
+
+
 @app.get("/")
 def serve_index():
-    return FileResponse(str(PUBLIC_DIR / "index.html"))
+    return FileResponse(
+        str(PUBLIC_DIR / "index.html"),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )

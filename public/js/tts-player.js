@@ -487,78 +487,95 @@ export class NeuralTTSPlayer {
   }
 }
 
-// Cozy Anime Lo-Fi Study Chords (100% Web Audio, zero external files)
+// Cozy Anime Lo-Fi Study Music (HTML5 <audio> MP3 loop — works 100% on iPhone even in Silent Mode!)
 export class AmbientStudyAudio {
   constructor() {
-    this.ctx = null;
-    this.master = null;
+    this.audio = new Audio('/audio/lofi-anime.mp3');
+    this.audio.loop = true;
+    this.audio.preload = 'auto';
+    this.audio.playsInline = true;
+    this.audio.setAttribute('playsinline', '');
+    this.audio.setAttribute('webkit-playsinline', '');
+    this.audio.crossOrigin = 'anonymous';
     this.enabled = false;
-    this._timer = null;
-    this._step = 0;
-    this.chords = [
-      [174.61, 220.00, 261.63, 329.63],
-      [164.81, 196.00, 246.94, 293.66],
-      [146.83, 220.00, 261.63, 329.63],
-      [130.81, 196.00, 246.94, 329.63],
-    ];
+    this.ducked = false;
+    this.baseVolume = 0.78;
+    this.duckVolume = 0.32;
+    this._fadeRaf = null;
   }
 
-  toggle() {
+  _targetVolume() {
+    return this.ducked ? this.duckVolume : this.baseVolume;
+  }
+
+  _fadeTo(target, durationMs = 450, onDone = null) {
+    if (this._fadeRaf) {
+      cancelAnimationFrame(this._fadeRaf);
+      this._fadeRaf = null;
+    }
+    const startVol = Number.isFinite(this.audio.volume) ? this.audio.volume : target;
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / Math.max(1, durationMs));
+      const eased = p * (2 - p);
+      try {
+        this.audio.volume = Math.max(0, Math.min(1, startVol + (target - startVol) * eased));
+      } catch {}
+      if (p < 1) {
+        this._fadeRaf = requestAnimationFrame(step);
+      } else {
+        this._fadeRaf = null;
+        if (onDone) onDone();
+      }
+    };
+    this._fadeRaf = requestAnimationFrame(step);
+  }
+
+  setDucking(isSpeaking) {
+    this.ducked = !!isSpeaking;
+    if (!this.enabled) return;
+    this._fadeTo(this._targetVolume(), 380);
+  }
+
+  toggle(onStateChange = null) {
     if (this.enabled) {
       this.stop();
+      if (onStateChange) onStateChange(false);
       return false;
     }
-    this.start();
+    this.start(onStateChange);
     return true;
   }
 
-  start() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    if (!this.ctx) {
-      this.ctx = new AC();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = 0.0001;
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 780;
-      this.master.connect(lp).connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  start(onStateChange = null) {
     this.enabled = true;
-    const now = this.ctx.currentTime;
-    this.master.gain.cancelScheduledValues(now);
-    this.master.gain.linearRampToValueAtTime(0.055, now + 0.9);
-    this._playChord();
-    this._timer = setInterval(() => this._playChord(), 4200);
-  }
-
-  _playChord() {
-    if (!this.enabled || !this.ctx) return;
-    const freqs = this.chords[this._step % this.chords.length];
-    this._step++;
-    const now = this.ctx.currentTime;
-    freqs.forEach((f, idx) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = idx === 0 ? 'sine' : 'triangle';
-      osc.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, now + idx * 0.06);
-      g.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.16, now + 0.45 + idx * 0.06);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 4.0);
-      osc.connect(g).connect(this.master);
-      osc.start(now + idx * 0.06);
-      osc.stop(now + 4.15);
-    });
+    try {
+      this.audio.volume = 0.08;
+    } catch {}
+    // Call .play() synchronously inside tap event so iOS Safari unlocks playback immediately!
+    const playPromise = this.audio.play();
+    this._fadeTo(this._targetVolume(), 700);
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (onStateChange) onStateChange(true);
+        })
+        .catch((err) => {
+          console.warn('Lo-Fi playback blocked:', err);
+          this.enabled = false;
+          if (onStateChange) onStateChange(false, err);
+        });
+    } else if (onStateChange) {
+      onStateChange(true);
+    }
   }
 
   stop() {
     this.enabled = false;
-    clearInterval(this._timer);
-    if (this.ctx && this.master) {
-      const now = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues(now);
-      this.master.gain.linearRampToValueAtTime(0.0001, now + 0.4);
-    }
+    this._fadeTo(0.001, 260, () => {
+      if (!this.enabled) {
+        try { this.audio.pause(); } catch {}
+      }
+    });
   }
 }
