@@ -1,7 +1,14 @@
-import { AnimeVRMStage } from './vrm-stage.js?v=6';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=6';
+import { AnimeVRMStage } from './vrm-stage.js?v=7';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=7';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
+
+const POKE_SCOLD_LINES = [
+  { bubble: 'Hé ! Arrête et concentre-toi ! 💢', voice: 'Hé ! Arrête et concentre-toi !' },
+  { bubble: 'J’ai dit arrête ! Concentre-toi sur ton examen ! 💢', voice: 'Oh ! J’ai dit arrête ! Concentre-toi sur ton examen !' },
+  { bubble: 'Arrête de me toucher et révise un peu ! 😳💢', voice: 'Mais tu le fais exprès ? Arrête de me toucher et révise un peu !' },
+  { bubble: 'Hmph ! Concentre-toi, sinon je t’interroge ! 💢✨', voice: 'Hmph ! Concentre-toi un peu, sinon je t’interroge tout de suite !' },
+];
 
 const DEFAULT_FX = {
   petals: true,
@@ -51,6 +58,9 @@ const state = {
   mobileStageSize: 'default', // 'default' | 'big' | 'mini'
   lanUrl: '',
   chatHistory: [],
+  pokeCount: 0,
+  lastPokeAt: 0,
+  resumeBookAfterPoke: null,
 };
 
 // Cached karaoke DOM spans for zero-lag 60 FPS highlighting
@@ -84,8 +94,8 @@ function escapeHtml(str) {
 
 function detectEmotion(text, speaker = '') {
   const t = (text || '').toLowerCase();
+  if (/💢|arrête|concentre-toi|hmph|exprès|merde|conne|abruti|chier|salope|furieu|colère|sauvage|violent|carnage|tais-toi|ta gueule|frappe|décapite|jette/.test(t)) return { emo: 'angry', val: 0.72 };
   if (/vomi|dégueul|mon dieu|incroyable|quoi\s*\?|hein\s*\?|ah bon|comment\s*\?/.test(t)) return { emo: 'surprised', val: 0.65 };
-  if (/merde|conne|abruti|chier|salope|furieu|colère|sauvage|violent|carnage|tais-toi|ta gueule|frappe|décapite|jette/.test(t)) return { emo: 'angry', val: 0.6 };
   if (/pleure|triste|pauvre|hamster|mort|souffre|désolé|solitude|malheur|horrible/.test(t)) return { emo: 'sad', val: 0.58 };
   if (/ha,\s*ha|rire|souri|bravo|super|génial|merci|chouette|contente|excellent|félicitations|coucou|bonjour/.test(t)) return { emo: 'happy', val: 0.68 };
   if (speaker && /ALAIN/.test(speaker.toUpperCase())) return { emo: 'relaxed', val: 0.3 };
@@ -168,6 +178,14 @@ const tts = new NeuralTTSPlayer({
     stage.setCurrentWord('');
     $('stage-viewport')?.classList.remove('is-speaking');
     $('voice-wave')?.classList.remove('active');
+    if (!hadError && meta?.isPokeScold && state.resumeBookAfterPoke !== null) {
+      const resumeIdx = state.resumeBookAfterPoke;
+      state.resumeBookAfterPoke = null;
+      setTimeout(() => {
+        if (!tts.playing) startReadingFrom(resumeIdx);
+      }, 280);
+      return;
+    }
     if (!hadError && state.isReadingBook && meta && meta.isBookLine) {
       advanceBookReading();
       return;
@@ -566,6 +584,7 @@ function advanceBookReading() {
 function stopAllSpeech() {
   state.isReadingBook = false;
   state.isPlayingSummary = false;
+  state.resumeBookAfterPoke = null;
   state.summaryQueue = [];
   tts.stop();
   ambientAudio.setDucking(false);
@@ -1548,27 +1567,36 @@ function bindUI() {
     if (nextBtn) selectCharacterBtn(nextBtn);
   });
 
-  // Cute reaction + delicate GPU sakura/sparkle burst when tapping gently on Hana
+  // Anime tsundere scold ("Hé ! Arrête et concentre-toi !") + shockwave ring + manga bubble when touching Hana!
   const spawnTapBurst = (clientX, clientY) => {
     const layer = $('tap-fx-layer');
     if (!layer) return;
     const rect = layer.getBoundingClientRect();
     const x0 = clientX - rect.left;
     const y0 = clientY - rect.top;
-    const glyphs = ['🌸', '✦', '♡', '✨', '🌸', '✧', '♡'];
-    const colors = ['#FFB6CE', '#FFE49E', '#FF8AA4', '#FFFFFF', '#FFD0DC', '#FFF0B8', '#FFA3BC'];
-    for (let i = 0; i < 7; i++) {
+
+    // Expanding glowing anime energy ring right under your finger
+    const ring = document.createElement('span');
+    ring.className = 'tap-fx-ring';
+    ring.style.setProperty('--rx', `${Math.round(x0 - 31)}px`);
+    ring.style.setProperty('--ry', `${Math.round(y0 - 31)}px`);
+    layer.appendChild(ring);
+    setTimeout(() => ring.remove(), 600);
+
+    const glyphs = ['💢', '✦', '🌸', '!', '✨', '💢', '🌸', '✧'];
+    const colors = ['#FF5A79', '#FFE49E', '#FFB6CE', '#FF7690', '#FFFFFF', '#FF4D6D', '#FFD0DC', '#FFF0B8'];
+    for (let i = 0; i < 8; i++) {
       const p = document.createElement('span');
       p.className = 'tap-fx-particle';
       p.textContent = glyphs[i % glyphs.length];
-      const angle = (-Math.PI / 2) + ((i - 3) * 0.34) + (Math.random() - 0.5) * 0.22;
-      const dist = 54 + Math.random() * 58;
+      const angle = (-Math.PI / 2) + ((i - 3.5) * 0.34) + (Math.random() - 0.5) * 0.22;
+      const dist = 56 + Math.random() * 64;
       const dx = Math.cos(angle) * dist;
       const dy = Math.sin(angle) * dist - 18;
-      const rot = (Math.random() - 0.5) * 90;
+      const rot = (Math.random() - 0.5) * 84;
       const dur = 760 + Math.round(Math.random() * 280);
       p.style.color = colors[i % colors.length];
-      p.style.fontSize = `${13 + Math.round(Math.random() * 8)}px`;
+      p.style.fontSize = `${14 + Math.round(Math.random() * 8)}px`;
       p.style.setProperty('--x0', `${Math.round(x0 - 8)}px`);
       p.style.setProperty('--y0', `${Math.round(y0 - 8)}px`);
       p.style.setProperty('--dx', `${Math.round(dx)}px`);
@@ -1577,6 +1605,57 @@ function bindUI() {
       p.style.setProperty('--dur', `${dur}ms`);
       layer.appendChild(p);
       setTimeout(() => p.remove(), dur + 40);
+    }
+  };
+
+  let pokeBubbleTimer = null;
+  let pokeScoldTimer = null;
+  const triggerHanaPokeScold = (clientX, clientY) => {
+    const idx = state.pokeCount % POKE_SCOLD_LINES.length;
+    const line = POKE_SCOLD_LINES[idx];
+    state.pokeCount++;
+
+    // 1. Instant 3D scolding animation + expanding shockwave + comic particles
+    stage.triggerScoldReaction(idx);
+    spawnTapBurst(clientX, clientY);
+
+    const vp = $('stage-viewport');
+    vp?.classList.add('is-scolding');
+    clearTimeout(pokeScoldTimer);
+    pokeScoldTimer = setTimeout(() => vp?.classList.remove('is-scolding'), 2500);
+
+    // 2. Instant floating manga speech bubble above Hana
+    const bubble = $('hana-poke-bubble');
+    if (bubble) {
+      bubble.textContent = line.bubble;
+      bubble.classList.remove('show');
+      void bubble.offsetWidth; // crisp re-pop bounce on repeat taps
+      bubble.classList.add('show');
+      clearTimeout(pokeBubbleTimer);
+      pokeBubbleTimer = setTimeout(() => bubble.classList.remove('show'), 3400);
+    }
+
+    // 3. Instant voiced tsundere line ("Hé ! Arrête et concentre-toi !") with gentle cooldown
+    const now = Date.now();
+    if (now - state.lastPokeAt >= 1500) {
+      state.lastPokeAt = now;
+      const wasReading = state.isReadingBook && tts.playing && !tts.paused;
+      state.resumeBookAfterPoke = wasReading ? state.currentIndex : null;
+      state.isReadingBook = false;
+      state.isPlayingSummary = false;
+      state.summaryQueue = [];
+      updatePlayButtonUI();
+      tts.speak(line.voice, {
+        isBookLine: false,
+        isNarration: true,
+        isPokeScold: true,
+        speakerLabel: `${state.charName} · Concentre-toi !`,
+        displayText: line.bubble,
+      });
+      stage.setEmotion('angry', 0.72);
+      // Warm up the NEXT scold line quietly so repeat pokes are also instant!
+      const nextLine = POKE_SCOLD_LINES[state.pokeCount % POKE_SCOLD_LINES.length];
+      tts.prefetch(nextLine.voice, null, true);
     }
   };
 
@@ -1592,8 +1671,7 @@ function bindUI() {
         document.body.classList.remove('mob-zen');
         return;
       }
-      stage.triggerCuteReaction();
-      spawnTapBurst(e.clientX, e.clientY);
+      triggerHanaPokeScold(e.clientX, e.clientY);
     }
   });
 
@@ -2128,13 +2206,14 @@ async function init() {
     }
   }, 30000);
 
-  // Quietly warm up anime sky backgrounds in background (zero console preload warnings)
+  // Quietly warm up anime sky backgrounds & first poke voice line for zero-latency tap scold!
   setTimeout(() => {
     ['/img/bg-day.jpg', '/img/bg-sunset.jpg', '/img/bg-night.jpg'].forEach((src) => {
       const img = new Image();
       img.src = src;
     });
-  }, 800);
+    tts.prefetch(POKE_SCOLD_LINES[0].voice, null, true);
+  }, 1200);
 
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();

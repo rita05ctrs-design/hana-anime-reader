@@ -34,13 +34,17 @@ export class AnimeVRMStage {
     this.currentEmotions = { happy: 0, angry: 0, sad: 0, relaxed: 0.25, surprised: 0 };
     this.currentMouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
 
-    // Blink & cute reaction state
+    // Blink, cute reaction & tsundere scold state
     this.blinkTimer = 2.4;
     this.blinkPhase = 0; // 0 = open, >0 = blinking
     this.doubleBlinkQueued = false;
     this._reactTimer = 0;
     this._reactType = 0;
     this._reactIndex = 0;
+    this._scoldTimer = 0;
+    this._scoldLevel = 0;
+    this._bones = null;
+    this._baseRimIntensity = 0.95;
 
     // Camera animation
     this.camAnim = null;
@@ -74,11 +78,12 @@ export class AnimeVRMStage {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isNarrowInit = window.innerWidth < 900;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrowInit ? 1.35 : 2));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.07;
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.target.set(...CAMERA_PRESETS.bust.target);
@@ -115,7 +120,7 @@ export class AnimeVRMStage {
     this.scene.add(this.fillLight);
 
     // Warm sakura rim light for crisp anime silhouette
-    this.rimLight = new THREE.DirectionalLight(0xffccd9, 0.85);
+    this.rimLight = new THREE.DirectionalLight(0xffccd9, 0.95);
     this.rimLight.position.set(-0.6, 2.1, -2.0);
     this.scene.add(this.rimLight);
   }
@@ -127,66 +132,83 @@ export class AnimeVRMStage {
     const ctx = c.getContext('2d');
     ctx.translate(32, 32);
     ctx.rotate(-0.35);
-    const grad = ctx.createRadialGradient(0, -4, 2, 0, 0, 24);
+    const grad = ctx.createRadialGradient(0, -4, 2, 0, 0, 26);
     grad.addColorStop(0, colorInner);
-    grad.addColorStop(0.75, colorOuter);
+    grad.addColorStop(0.72, colorOuter);
     grad.addColorStop(1, 'rgba(255, 220, 232, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(0, 20);
-    ctx.bezierCurveTo(-18, 8, -16, -16, -3, -20);
-    ctx.lineTo(0, -13);
-    ctx.lineTo(3, -20);
-    ctx.bezierCurveTo(16, -16, 18, 8, 0, 20);
+    ctx.moveTo(0, 22);
+    ctx.bezierCurveTo(-19, 8, -17, -17, -3, -22);
+    ctx.lineTo(0, -14);
+    ctx.lineTo(3, -22);
+    ctx.bezierCurveTo(17, -17, 19, 8, 0, 22);
     ctx.closePath();
     ctx.fill();
     return new THREE.CanvasTexture(c);
   }
 
   _makeSparkleTexture() {
+    // Luminous Makoto Shinkai 4-point cross-flare anime bokeh star
     const c = document.createElement('canvas');
     c.width = 64;
     c.height = 64;
     const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
-    g.addColorStop(0, 'rgba(255, 253, 232, 1)');
-    g.addColorStop(0.28, 'rgba(255, 224, 152, 0.85)');
-    g.addColorStop(0.65, 'rgba(255, 198, 130, 0.25)');
-    g.addColorStop(1, 'rgba(255, 198, 130, 0)');
+    const g = ctx.createRadialGradient(32, 32, 0.5, 32, 32, 31);
+    g.addColorStop(0, 'rgba(255, 255, 245, 1)');
+    g.addColorStop(0.22, 'rgba(255, 236, 178, 0.92)');
+    g.addColorStop(0.55, 'rgba(255, 198, 214, 0.28)');
+    g.addColorStop(1, 'rgba(255, 198, 214, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
-    // Crisp anime 4-point star glint
-    ctx.strokeStyle = 'rgba(255, 255, 245, 0.9)';
-    ctx.lineWidth = 2;
+
+    // Tapered diamond star beams
+    ctx.fillStyle = 'rgba(255, 255, 250, 0.96)';
     ctx.beginPath();
-    ctx.moveTo(32, 10); ctx.lineTo(32, 54);
-    ctx.moveTo(10, 32); ctx.lineTo(54, 32);
-    ctx.stroke();
+    ctx.moveTo(32, 4); ctx.quadraticCurveTo(33.5, 30.5, 60, 32);
+    ctx.quadraticCurveTo(33.5, 33.5, 32, 60);
+    ctx.quadraticCurveTo(30.5, 33.5, 4, 32);
+    ctx.quadraticCurveTo(30.5, 30.5, 32, 4);
+    ctx.closePath();
+    ctx.fill();
     return new THREE.CanvasTexture(c);
   }
 
   _makeSnowTexture() {
+    // Crisp crystalline 6-point anime winter snowflake
     const c = document.createElement('canvas');
     c.width = 64;
     c.height = 64;
     const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 26);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-    g.addColorStop(0.55, 'rgba(232, 244, 255, 0.72)');
-    g.addColorStop(1, 'rgba(232, 244, 255, 0)');
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 26);
+    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    g.addColorStop(0.45, 'rgba(224, 242, 255, 0.75)');
+    g.addColorStop(1, 'rgba(224, 242, 255, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
+    ctx.save();
+    ctx.translate(32, 32);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let a = 0; a < 3; a++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, -18); ctx.lineTo(0, 18);
+      ctx.stroke();
+    }
+    ctx.restore();
     return new THREE.CanvasTexture(c);
   }
 
-  _buildParticleCloud(count, tex, size, opacity, additive = false) {
+  _buildParticleCloud(count, tex, size, opacity, additive = false, zMin = -1.6, zSpan = 2.4) {
     const positions = new Float32Array(count * 3);
     const speeds = new Float32Array(count);
     const phases = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 3.8;
       positions[i * 3 + 1] = 0.1 + Math.random() * 2.4;
-      positions[i * 3 + 2] = -1.6 + Math.random() * 2.4;
+      positions[i * 3 + 2] = zMin + Math.random() * zSpan;
       speeds[i] = 0.12 + Math.random() * 0.28;
       phases[i] = Math.random() * Math.PI * 2;
     }
@@ -206,22 +228,24 @@ export class AnimeVRMStage {
   }
 
   _initEnvironment() {
-    // Adaptive pixel ratio for buttery 60 FPS on both mobile phones and desktop!
     const isNarrow = window.innerWidth < 900;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrow ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrow ? 1.35 : 2));
 
-    this._petalTexDay = this._makePetalTexture('rgba(255, 236, 244, 0.98)', 'rgba(255, 168, 198, 0.88)');
-    this._petalTexSunset = this._makePetalTexture('rgba(255, 244, 214, 0.98)', 'rgba(255, 184, 132, 0.88)');
-    this._petalTexNight = this._makePetalTexture('rgba(255, 224, 240, 0.95)', 'rgba(236, 168, 210, 0.80)');
+    this._petalTexDay = this._makePetalTexture('rgba(255, 240, 246, 0.98)', 'rgba(255, 162, 196, 0.90)');
+    this._petalTexSunset = this._makePetalTexture('rgba(255, 246, 218, 0.98)', 'rgba(255, 178, 124, 0.90)');
+    this._petalTexNight = this._makePetalTexture('rgba(255, 228, 244, 0.96)', 'rgba(232, 162, 212, 0.82)');
 
     this.effects = { petals: true, sparkles: true, snow: false };
 
-    this.petalSystem = this._buildParticleCloud(isNarrow ? 36 : 56, this._petalTexDay, 0.112, 0.92, false);
-    this.sparkleSystem = this._buildParticleCloud(isNarrow ? 28 : 44, this._makeSparkleTexture(), 0.105, 0.84, true);
-    this.snowSystem = this._buildParticleCloud(isNarrow ? 38 : 60, this._makeSnowTexture(), 0.078, 0.88, false);
+    // Depth-layered sakura petals: background drift + close bokeh foreground parallax!
+    this.petalSystem = this._buildParticleCloud(isNarrow ? 34 : 52, this._petalTexDay, 0.115, 0.92, false, -1.6, 1.9);
+    this.petalFrontSystem = this._buildParticleCloud(isNarrow ? 10 : 16, this._petalTexDay, 0.185, 0.68, false, 0.45, 0.95);
+    this.sparkleSystem = this._buildParticleCloud(isNarrow ? 32 : 48, this._makeSparkleTexture(), 0.118, 0.88, true, -1.4, 2.5);
+    this.snowSystem = this._buildParticleCloud(isNarrow ? 38 : 60, this._makeSnowTexture(), 0.088, 0.90, false, -1.6, 2.6);
     this.snowSystem.visible = false;
 
     this.scene.add(this.petalSystem);
+    this.scene.add(this.petalFrontSystem);
     this.scene.add(this.sparkleSystem);
     this.scene.add(this.snowSystem);
 
@@ -242,11 +266,23 @@ export class AnimeVRMStage {
   setEffects(partial = {}) {
     Object.assign(this.effects, partial);
     if (this.petalSystem) this.petalSystem.visible = !!this.effects.petals;
+    if (this.petalFrontSystem) this.petalFrontSystem.visible = !!this.effects.petals;
     if (this.sparkleSystem) this.sparkleSystem.visible = !!this.effects.sparkles;
     if (this.snowSystem) this.snowSystem.visible = !!this.effects.snow;
   }
 
   setSceneTheme(theme = 'day') {
+    const syncPetals = (tex) => {
+      if (this.petalSystem) {
+        this.petalSystem.material.map = tex;
+        this.petalSystem.material.needsUpdate = true;
+      }
+      if (this.petalFrontSystem) {
+        this.petalFrontSystem.material.map = tex;
+        this.petalFrontSystem.material.needsUpdate = true;
+      }
+    };
+
     if (theme === 'night') {
       this.hemiLight.color.setHex(0xd6dfff);
       this.hemiLight.groundColor.setHex(0x2d2433);
@@ -256,12 +292,10 @@ export class AnimeVRMStage {
       this.fillLight.color.setHex(0x9ab4ff);
       this.fillLight.intensity = 0.50;
       this.rimLight.color.setHex(0xffc987);
-      this.rimLight.intensity = 1.22;
-      if (this.petalSystem) {
-        this.petalSystem.material.map = this._petalTexNight;
-        this.petalSystem.material.needsUpdate = true;
-      }
-      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.92;
+      this.rimLight.intensity = 1.24;
+      this._baseRimIntensity = 1.24;
+      syncPetals(this._petalTexNight);
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.94;
     } else if (theme === 'sunset') {
       this.hemiLight.color.setHex(0xffe9d6);
       this.hemiLight.groundColor.setHex(0x9c6e62);
@@ -271,12 +305,10 @@ export class AnimeVRMStage {
       this.fillLight.color.setHex(0xffc0cf);
       this.fillLight.intensity = 0.58;
       this.rimLight.color.setHex(0xffa67a);
-      this.rimLight.intensity = 1.25;
-      if (this.petalSystem) {
-        this.petalSystem.material.map = this._petalTexSunset;
-        this.petalSystem.material.needsUpdate = true;
-      }
-      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.82;
+      this.rimLight.intensity = 1.28;
+      this._baseRimIntensity = 1.28;
+      syncPetals(this._petalTexSunset);
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.86;
     } else {
       this.hemiLight.color.setHex(0xfff9f5);
       this.hemiLight.groundColor.setHex(0xd8c3b8);
@@ -286,55 +318,51 @@ export class AnimeVRMStage {
       this.fillLight.color.setHex(0xffe5ee);
       this.fillLight.intensity = 0.60;
       this.rimLight.color.setHex(0xffc8d8);
-      this.rimLight.intensity = 1.02;
-      if (this.petalSystem) {
-        this.petalSystem.material.map = this._petalTexDay;
-        this.petalSystem.material.needsUpdate = true;
-      }
-      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.72;
+      this.rimLight.intensity = 1.06;
+      this._baseRimIntensity = 1.06;
+      syncPetals(this._petalTexDay);
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.78;
     }
   }
 
   setRealTimeAtmosphere(hourFloat) {
     const h = ((hourFloat % 24) + 24) % 24;
     if (h >= 20.25 || h < 5.5) {
-      // Deep starry night with warm study lamp + moonlit rim
       this.setSceneTheme('night');
       const deepFactor = (h >= 22 || h < 4) ? 1.0 : 0.85;
       this.hemiLight.intensity = 0.78 + (1 - deepFactor) * 0.10;
       this.keyLight.intensity = 1.32;
-      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.95;
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.96;
     } else if (h >= 16.75 && h < 20.25) {
-      // Continuous golden-hour sunset -> crimson dusk progression
-      const t = (h - 16.75) / 3.5; // 0.0 at 16:45 -> 1.0 at 20:15
+      const t = (h - 16.75) / 3.5;
       this.setSceneTheme('sunset');
       this.hemiLight.color.setHex(t > 0.65 ? 0xd9a8c4 : 0xffe4cc);
       this.hemiLight.intensity = 0.96 - t * 0.18;
       this.keyLight.color.setHex(t > 0.6 ? 0xffa675 : 0xffcfa0);
       this.keyLight.intensity = 1.50 - t * 0.18;
       this.rimLight.color.setHex(t > 0.6 ? 0xff7b78 : 0xffad7a);
-      this.rimLight.intensity = 1.22 + t * 0.16;
-      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.76 + t * 0.18;
+      this.rimLight.intensity = 1.24 + t * 0.16;
+      this._baseRimIntensity = this.rimLight.intensity;
+      if (this.sparkleSystem) this.sparkleSystem.material.opacity = 0.80 + t * 0.18;
     } else if (h >= 5.5 && h < 8.5) {
-      // Soft rose-pink anime dawn
       this.setSceneTheme('day');
       this.hemiLight.color.setHex(0xfff0f5);
       this.hemiLight.intensity = 0.92;
       this.keyLight.color.setHex(0xffdfd2);
       this.keyLight.intensity = 1.28;
       this.rimLight.color.setHex(0xffb5cc);
-      this.rimLight.intensity = 1.18;
+      this.rimLight.intensity = 1.20;
+      this._baseRimIntensity = 1.20;
     } else if (h >= 12.5 && h < 16.75) {
-      // Warm sunlit afternoon
       this.setSceneTheme('day');
       this.hemiLight.color.setHex(0xfff8ee);
       this.hemiLight.intensity = 1.02;
       this.keyLight.color.setHex(0xffeec8);
       this.keyLight.intensity = 1.46;
       this.rimLight.color.setHex(0xffd2b8);
-      this.rimLight.intensity = 1.08;
+      this.rimLight.intensity = 1.12;
+      this._baseRimIntensity = 1.12;
     } else {
-      // Fresh bright sakura morning (08:30 - 12:30)
       this.setSceneTheme('day');
     }
   }
@@ -352,6 +380,27 @@ export class AnimeVRMStage {
     }
   }
 
+  triggerScoldReaction(level = 0) {
+    // Anime tsundere tutor reaction: "Hé ! Arrête et concentre-toi !"
+    this._scoldLevel = level % 3;
+    this._scoldTimer = 2.45;
+    this._reactTimer = 0;
+    clearTimeout(this._reactEmoTimeout);
+    clearTimeout(this._scoldEmoTimeout);
+
+    // Quick startled flash -> cute stern anime pout!
+    this.setEmotion('surprised', 0.52);
+    this._scoldEmoTimeout = setTimeout(() => {
+      this.setEmotion('angry', 0.72);
+    }, 130);
+
+    this._reactEmoTimeout = setTimeout(() => {
+      if (!this.isSpeaking) {
+        this.setEmotion(this.isMusicPlaying ? 'happy' : 'relaxed', this.isMusicPlaying ? 0.42 : 0.25);
+      }
+    }, 2550);
+  }
+
   triggerCuteReaction() {
     this._reactType = this._reactIndex % 3;
     this._reactIndex++;
@@ -359,13 +408,10 @@ export class AnimeVRMStage {
     clearTimeout(this._reactEmoTimeout);
 
     if (this._reactType === 0) {
-      // Adorable hello wave + big radiant smile
       this.setEmotion('happy', 0.82);
     } else if (this._reactType === 1) {
-      // Cheerful bounce + happy wink/smile
       this.setEmotion('happy', 0.78);
     } else {
-      // Cute shy surprise -> sweet smile
       this.setEmotion('surprised', 0.58);
       setTimeout(() => {
         if (!this.isSpeaking) this.setEmotion('happy', 0.65);
@@ -478,6 +524,24 @@ export class AnimeVRMStage {
       this.vrm = vrm;
       this.currentModelUrl = url;
       this.scene.add(vrm.scene);
+
+      // Cache humanoid bones once so 60/120fps _applyPose has ZERO per-frame Map lookups!
+      const hm = vrm.humanoid;
+      const b = (n) => hm?.getNormalizedBoneNode(n) || null;
+      this._bones = {
+        spine: b('spine'),
+        chest: b('chest') || b('upperChest'),
+        neck: b('neck'),
+        head: b('head'),
+        leftShoulder: b('leftShoulder'),
+        rightShoulder: b('rightShoulder'),
+        leftUpperArm: b('leftUpperArm'),
+        rightUpperArm: b('rightUpperArm'),
+        leftLowerArm: b('leftLowerArm'),
+        rightLowerArm: b('rightLowerArm'),
+        leftHand: b('leftHand'),
+        rightHand: b('rightHand'),
+      };
 
       // Immediately apply natural arms-down pose so she never flashes a T-pose
       this._applyPose(0, 0.016);
@@ -630,9 +694,8 @@ export class AnimeVRMStage {
   }
 
   _applyPose(t, dt) {
-    if (!this.vrm || !this.vrm.humanoid) return;
-    const h = this.vrm.humanoid;
-    const bone = (name) => h.getNormalizedBoneNode(name);
+    if (!this.vrm || !this._bones) return;
+    const B = this._bones;
     const damp = (speed) => 1 - Math.exp(-speed * dt);
 
     // Subtle breathing + gentle 75 BPM Lo-Fi music groove!
@@ -642,38 +705,47 @@ export class AnimeVRMStage {
     const grooveSway = this.isMusicPlaying ? Math.sin(t * (Math.PI * (75 / 60))) : 0;
     const speakPulse = this.isSpeaking ? Math.sin(t * 4.2) * (0.25 + this.audioLevel * 0.75) : 0;
 
-    // Head/body reaction envelope (smooth bell curve 0 -> 1 -> 0)
+    // Scold reaction envelope ("Arrête et concentre-toi !")
+    if (this._scoldTimer > 0) this._scoldTimer = Math.max(0, this._scoldTimer - dt);
+    const isScold = this._scoldTimer > 0;
+    const scoldEnv = isScold ? Math.min(1, Math.sin((this._scoldTimer / 2.45) * Math.PI) * 1.25) : 0;
+
+    // Cute reaction envelope (smooth bell curve 0 -> 1 -> 0)
     if (this._reactTimer > 0) this._reactTimer = Math.max(0, this._reactTimer - dt);
     const reactDur = this._reactType === 0 ? 1.85 : 1.45;
-    const reactEnv = this._reactTimer > 0 ? Math.sin((this._reactTimer / reactDur) * Math.PI) : 0;
-    const isWave = this._reactTimer > 0 && this._reactType === 0;
-    const isBounce = this._reactTimer > 0 && this._reactType === 1;
-    const isShy = this._reactTimer > 0 && this._reactType === 2;
+    const reactEnv = (!isScold && this._reactTimer > 0) ? Math.sin((this._reactTimer / reactDur) * Math.PI) : 0;
+    const isWave = !isScold && this._reactTimer > 0 && this._reactType === 0;
+    const isBounce = !isScold && this._reactTimer > 0 && this._reactType === 1;
+    const isShy = !isScold && this._reactTimer > 0 && this._reactType === 2;
 
-    // Spine & chest breathing + Lo-Fi sway + happy micro-bounce
-    const spine = bone('spine');
-    if (spine) {
-      const targetSX = 0.02 + breath * 0.012 + (this.isReadingBook ? 0.035 : 0) + Math.abs(grooveBeat) * 0.012 - (isBounce ? reactEnv * 0.04 : 0);
-      const targetSZ = sway * 0.018 + grooveSway * 0.034 + (isWave ? -reactEnv * 0.04 : 0);
-      const targetSY = Math.sin(t * 0.45) * 0.025 + grooveSway * 0.022;
-      spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, targetSX, damp(7));
-      spine.rotation.z = THREE.MathUtils.lerp(spine.rotation.z, targetSZ, damp(7));
-      spine.rotation.y = THREE.MathUtils.lerp(spine.rotation.y, targetSY, damp(6));
+    // Spine & chest breathing + Lo-Fi sway + stern forward lean when scolding!
+    if (B.spine) {
+      const targetSX = 0.02 + breath * 0.012 + (this.isReadingBook ? 0.035 : 0) + Math.abs(grooveBeat) * 0.012
+        + (isScold ? 0.068 * scoldEnv : 0) - (isBounce ? reactEnv * 0.04 : 0);
+      const targetSZ = sway * 0.018 + grooveSway * 0.034 + (isWave ? -reactEnv * 0.04 : 0)
+        + (isScold ? Math.sin(t * 7.2) * 0.028 * scoldEnv : 0);
+      const targetSY = Math.sin(t * 0.45) * 0.025 + grooveSway * 0.022 + (isScold ? -0.04 * scoldEnv : 0);
+      B.spine.rotation.x = THREE.MathUtils.lerp(B.spine.rotation.x, targetSX, damp(7.5));
+      B.spine.rotation.z = THREE.MathUtils.lerp(B.spine.rotation.z, targetSZ, damp(7.5));
+      B.spine.rotation.y = THREE.MathUtils.lerp(B.spine.rotation.y, targetSY, damp(6.5));
     }
-    const chest = bone('chest') || bone('upperChest');
-    if (chest) {
-      chest.rotation.x = breath * 0.016 + Math.abs(grooveBeat) * 0.008;
-      chest.rotation.z = sway * 0.012 + grooveSway * 0.018;
+    if (B.chest) {
+      B.chest.rotation.x = breath * 0.016 + Math.abs(grooveBeat) * 0.008 + (isScold ? 0.025 * scoldEnv : 0);
+      B.chest.rotation.z = sway * 0.012 + grooveSway * 0.018;
     }
 
-    const head = bone('head');
-    const neck = bone('neck');
-    if (head) {
+    if (B.head) {
       let targetHeadX = breath * 0.018 + grooveBeat * 0.036;
       let targetHeadY = Math.sin(t * 0.55) * 0.055 + this.pointerNDC.x * 0.09;
       let targetHeadZ = Math.sin(t * 0.68) * 0.04 + grooveSway * 0.055;
 
-      if (isWave) {
+      if (isScold) {
+        // Stern cute anime "Non-non ! Arrête et concentre-toi !" head shake
+        const shakeDecay = Math.min(1, this._scoldTimer / 1.1);
+        targetHeadX = 0.075 * scoldEnv + speakPulse * 0.035;
+        targetHeadY = Math.sin(t * 14.0) * 0.17 * scoldEnv * shakeDecay;
+        targetHeadZ = (this._scoldLevel === 1 ? -0.10 : 0.09) * scoldEnv;
+      } else if (isWave) {
         targetHeadZ = 0.14 * reactEnv;
         targetHeadX = -0.05 * reactEnv;
       } else if (isBounce) {
@@ -701,72 +773,75 @@ export class AnimeVRMStage {
         targetHeadZ = Math.sin(t * 0.95) * 0.06;
       }
 
-      const k = damp(7.5);
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, targetHeadX, k);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, targetHeadY, k);
-      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, targetHeadZ, k);
+      const k = damp(isScold ? 11 : 7.5);
+      B.head.rotation.x = THREE.MathUtils.lerp(B.head.rotation.x, targetHeadX, k);
+      B.head.rotation.y = THREE.MathUtils.lerp(B.head.rotation.y, targetHeadY, k);
+      B.head.rotation.z = THREE.MathUtils.lerp(B.head.rotation.z, targetHeadZ, k);
     }
-    if (neck) {
-      neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, this.isReadingBook ? 0.04 : 0, damp(6));
+    if (B.neck) {
+      B.neck.rotation.x = THREE.MathUtils.lerp(B.neck.rotation.x, this.isReadingBook ? 0.04 : (isScold ? 0.03 * scoldEnv : 0), damp(6.5));
     }
 
     // Shoulders & Arms — natural cute arms-down posture for BOTH VRM 1.0 (Hana) and VRM 0.x (Shino / Yui)!
     const isVrm0 = this.vrm.meta?.metaVersion === '0';
     const armSign = isVrm0 ? -1 : 1;
 
-    const leftShoulder = bone('leftShoulder');
-    const rightShoulder = bone('rightShoulder');
-    if (leftShoulder) leftShoulder.rotation.z = armSign * (-0.06 - breath * 0.012 + (isShy ? reactEnv * 0.08 : 0));
-    if (rightShoulder) rightShoulder.rotation.z = armSign * (0.06 + breath * 0.012 - (isShy ? reactEnv * 0.08 : 0));
-
-    const lUpper = bone('leftUpperArm');
-    const rUpper = bone('rightUpperArm');
-    const lLower = bone('leftLowerArm');
-    const rLower = bone('rightLowerArm');
-    const lHand = bone('leftHand');
-    const rHand = bone('rightHand');
+    if (B.leftShoulder) B.leftShoulder.rotation.z = armSign * (-0.06 - breath * 0.012 + (isShy ? reactEnv * 0.08 : 0) + (isScold ? 0.05 * scoldEnv : 0));
+    if (B.rightShoulder) B.rightShoulder.rotation.z = armSign * (0.06 + breath * 0.012 - (isShy ? reactEnv * 0.08 : 0) - (isScold ? 0.06 * scoldEnv : 0));
 
     const gesture = this.isSpeaking ? Math.sin(t * 2.4) * 0.08 * (0.4 + this.audioLevel) : (this.isMusicPlaying ? grooveSway * 0.045 : 0);
     const gesture2 = this.isSpeaking ? Math.cos(t * 1.9) * 0.06 * (0.4 + this.audioLevel) : (this.isMusicPlaying ? -grooveSway * 0.045 : 0);
     const waveOsc = isWave ? Math.sin(t * 9.5) * 0.24 * reactEnv : 0;
+    const scoldWag = isScold ? Math.sin(t * 11.5) * 0.26 * scoldEnv : 0;
 
-    if (lUpper) {
-      lUpper.rotation.z = THREE.MathUtils.lerp(lUpper.rotation.z, armSign * (-1.16 + breath * 0.018 + gesture * 0.5), damp(7));
-      lUpper.rotation.x = THREE.MathUtils.lerp(lUpper.rotation.x, armSign * (0.14 + (this.isSpeaking ? 0.14 + gesture : 0)), damp(6));
-      lUpper.rotation.y = THREE.MathUtils.lerp(lUpper.rotation.y, -0.12, damp(6));
+    if (B.leftUpperArm) {
+      // Sassy hip-tuck on left arm when scolding!
+      const targetLZ = isScold ? (-1.16 + 0.34 * scoldEnv) : (-1.16 + breath * 0.018 + gesture * 0.5);
+      const targetLX = isScold ? (0.14 + 0.16 * scoldEnv) : (0.14 + (this.isSpeaking ? 0.14 + gesture : 0));
+      B.leftUpperArm.rotation.z = THREE.MathUtils.lerp(B.leftUpperArm.rotation.z, armSign * targetLZ, damp(8));
+      B.leftUpperArm.rotation.x = THREE.MathUtils.lerp(B.leftUpperArm.rotation.x, armSign * targetLX, damp(7));
+      B.leftUpperArm.rotation.y = THREE.MathUtils.lerp(B.leftUpperArm.rotation.y, isScold ? -0.22 * scoldEnv : -0.12, damp(7));
     }
-    if (rUpper) {
-      // During wave reaction, smoothly lift right arm gently to wave hello!
-      const waveZ = isWave ? (1.16 - 0.78 * reactEnv) : (1.16 - breath * 0.018 - gesture2 * 0.5);
-      const waveX = isWave ? (0.14 + 0.34 * reactEnv) : (0.14 + (this.isSpeaking ? 0.12 - gesture2 : 0));
-      rUpper.rotation.z = THREE.MathUtils.lerp(rUpper.rotation.z, armSign * waveZ, damp(8.5));
-      rUpper.rotation.x = THREE.MathUtils.lerp(rUpper.rotation.x, armSign * waveX, damp(8));
-      rUpper.rotation.y = THREE.MathUtils.lerp(rUpper.rotation.y, isWave ? 0.30 * reactEnv : 0.12, damp(7));
+    if (B.rightUpperArm) {
+      const targetRZ = isScold
+        ? (1.16 - 0.72 * scoldEnv)
+        : (isWave ? (1.16 - 0.78 * reactEnv) : (1.16 - breath * 0.018 - gesture2 * 0.5));
+      const targetRX = isScold
+        ? (0.14 + 0.44 * scoldEnv)
+        : (isWave ? (0.14 + 0.34 * reactEnv) : (0.14 + (this.isSpeaking ? 0.12 - gesture2 : 0)));
+      B.rightUpperArm.rotation.z = THREE.MathUtils.lerp(B.rightUpperArm.rotation.z, armSign * targetRZ, damp(9.5));
+      B.rightUpperArm.rotation.x = THREE.MathUtils.lerp(B.rightUpperArm.rotation.x, armSign * targetRX, damp(9));
+      B.rightUpperArm.rotation.y = THREE.MathUtils.lerp(B.rightUpperArm.rotation.y, isScold ? 0.24 * scoldEnv : (isWave ? 0.30 * reactEnv : 0.12), damp(8));
     }
-    if (lLower) {
-      lLower.rotation.y = THREE.MathUtils.lerp(lLower.rotation.y, this.isSpeaking ? -0.36 - Math.abs(gesture) * 1.0 : -0.22, damp(7));
-      lLower.rotation.z = THREE.MathUtils.lerp(lLower.rotation.z, armSign * -0.10, damp(7));
+    if (B.leftLowerArm) {
+      const targetLLY = isScold ? (-0.72 * scoldEnv) : (this.isSpeaking ? -0.36 - Math.abs(gesture) * 1.0 : -0.22);
+      B.leftLowerArm.rotation.y = THREE.MathUtils.lerp(B.leftLowerArm.rotation.y, targetLLY, damp(8));
+      B.leftLowerArm.rotation.z = THREE.MathUtils.lerp(B.leftLowerArm.rotation.z, armSign * (isScold ? -0.26 * scoldEnv : -0.10), damp(8));
     }
-    if (rLower) {
-      const targetRLY = isWave ? (1.05 * reactEnv + waveOsc) : (this.isSpeaking ? 0.36 + Math.abs(gesture2) * 1.0 : 0.22);
-      const targetRLZ = isWave ? armSign * (0.35 * reactEnv + waveOsc * 0.5) : armSign * 0.10;
-      rLower.rotation.y = THREE.MathUtils.lerp(rLower.rotation.y, targetRLY, damp(9));
-      rLower.rotation.z = THREE.MathUtils.lerp(rLower.rotation.z, targetRLZ, damp(9));
+    if (B.rightLowerArm) {
+      const targetRLY = isScold
+        ? (1.12 * scoldEnv + scoldWag)
+        : (isWave ? (1.05 * reactEnv + waveOsc) : (this.isSpeaking ? 0.36 + Math.abs(gesture2) * 1.0 : 0.22));
+      const targetRLZ = isScold
+        ? armSign * (0.28 * scoldEnv + scoldWag * 0.45)
+        : (isWave ? armSign * (0.35 * reactEnv + waveOsc * 0.5) : armSign * 0.10);
+      B.rightLowerArm.rotation.y = THREE.MathUtils.lerp(B.rightLowerArm.rotation.y, targetRLY, damp(10.5));
+      B.rightLowerArm.rotation.z = THREE.MathUtils.lerp(B.rightLowerArm.rotation.z, targetRLZ, damp(10.5));
     }
-    if (lHand) {
-      lHand.rotation.z = armSign * (-0.05 + gesture * 0.35);
+    if (B.leftHand) {
+      B.leftHand.rotation.z = armSign * (-0.05 + gesture * 0.35);
     }
-    if (rHand) {
-      rHand.rotation.z = armSign * (0.05 - gesture2 * 0.35 + waveOsc * 1.2);
+    if (B.rightHand) {
+      B.rightHand.rotation.z = armSign * (0.05 - gesture2 * 0.35 + waveOsc * 1.2 + scoldWag * 1.35);
     }
 
-    // Subtle organic eye LookAt target movement (lively on phones even without a mouse cursor!)
-    const organicEyeX = Math.sin(t * 0.42) * 0.14 + Math.sin(t * 0.91) * 0.05;
-    const organicEyeY = Math.cos(t * 0.36) * 0.04;
-    const targetX = this.pointerNDC.x * 0.45 + organicEyeX + (this.isThinking ? 0.65 : 0);
-    const targetY = 1.38 + this.pointerNDC.y * 0.22 + organicEyeY + (this.isReadingBook ? -0.28 : 0.02) + (this.isThinking ? 0.2 : 0);
-    this.lookAtTarget.position.x = THREE.MathUtils.lerp(this.lookAtTarget.position.x, targetX, damp(5));
-    this.lookAtTarget.position.y = THREE.MathUtils.lerp(this.lookAtTarget.position.y, targetY, damp(5));
+    // Direct stern eye lock when scolding, organic living drift otherwise!
+    const organicEyeX = isScold ? 0 : (Math.sin(t * 0.42) * 0.14 + Math.sin(t * 0.91) * 0.05);
+    const organicEyeY = isScold ? 0.03 : Math.cos(t * 0.36) * 0.04;
+    const targetX = isScold ? 0 : (this.pointerNDC.x * 0.45 + organicEyeX + (this.isThinking ? 0.65 : 0));
+    const targetY = 1.38 + (isScold ? 0.03 : (this.pointerNDC.y * 0.22 + organicEyeY + (this.isReadingBook ? -0.28 : 0.02) + (this.isThinking ? 0.2 : 0)));
+    this.lookAtTarget.position.x = THREE.MathUtils.lerp(this.lookAtTarget.position.x, targetX, damp(isScold ? 10 : 5));
+    this.lookAtTarget.position.y = THREE.MathUtils.lerp(this.lookAtTarget.position.y, targetY, damp(isScold ? 10 : 5));
   }
 
   _updateExpressions(t, dt) {
@@ -794,13 +869,12 @@ export class AnimeVRMStage {
         blinkVal = Math.sin(this.blinkPhase);
       }
     }
-    // Don't double-close eyes when strongly happy (happy already squints eyes gently)
     const happyWeight = this.currentEmotions.happy || 0;
     const effectiveBlink = Math.max(0, blinkVal * (1 - happyWeight * 0.65));
     try { em.setValue('blink', effectiveBlink); } catch {}
 
     // 2. Smooth emotional blending (frame-rate independent for 60Hz & 120Hz!)
-    const emoSpeed = 1 - Math.exp(-5.5 * dt);
+    const emoSpeed = 1 - Math.exp(-6.5 * dt);
     for (const name of EMOTION_NAMES) {
       const target = name === this.targetEmotion ? this.emotionIntensity : 0;
       this.currentEmotions[name] = THREE.MathUtils.lerp(this.currentEmotions[name] || 0, target, emoSpeed);
@@ -830,16 +904,16 @@ export class AnimeVRMStage {
   }
 
   _updateParticles(t, dt) {
-    // 1. Fluttering Sakura Petals (diagonal breeze drift downward)
+    // 1. Mid/background fluttering Sakura Petals (diagonal breeze drift)
     if (this.petalSystem && this.petalSystem.visible) {
       const pos = this.petalSystem.geometry.attributes.position;
       const { speeds, phases } = this.petalSystem.userData;
       for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) - speeds[i] * dt * 0.48;
-        let x = pos.getX(i) + (Math.sin(t * 1.15 + phases[i]) * 0.16 + 0.06) * dt;
+        let y = pos.getY(i) - speeds[i] * dt * 0.46;
+        let x = pos.getX(i) + (Math.sin(t * 1.15 + phases[i]) * 0.16 + 0.065) * dt;
         let z = pos.getZ(i) + Math.cos(t * 0.85 + phases[i]) * 0.05 * dt;
         if (y < 0.08 || x > 2.2) {
-          y = 2.45;
+          y = 2.48;
           x = -1.8 + Math.random() * 3.4;
         }
         pos.setXYZ(i, x, y, z);
@@ -847,33 +921,51 @@ export class AnimeVRMStage {
       pos.needsUpdate = true;
     }
 
-    // 2. Rising Golden Starlight / Fireflies (dreamy upward float + shimmer)
+    // 1b. Close Foreground Bokeh Sakura Petals (cinematic depth-of-field parallax!)
+    if (this.petalFrontSystem && this.petalFrontSystem.visible) {
+      const pos = this.petalFrontSystem.geometry.attributes.position;
+      const { speeds, phases } = this.petalFrontSystem.userData;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - speeds[i] * dt * 0.62;
+        let x = pos.getX(i) + (Math.sin(t * 1.45 + phases[i]) * 0.22 + 0.11) * dt;
+        if (y < 0.05 || x > 2.1) {
+          y = 2.52;
+          x = -1.7 + Math.random() * 3.0;
+        }
+        pos.setX(i, x);
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
+    }
+
+    // 2. Rising Makoto Shinkai Starlight / Bokeh Fireflies (dreamy upward float + cross-flare twinkle)
     if (this.sparkleSystem && this.sparkleSystem.visible) {
       const pos = this.sparkleSystem.geometry.attributes.position;
       const { speeds, phases } = this.sparkleSystem.userData;
       for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) + speeds[i] * dt * 0.24;
-        let x = pos.getX(i) + Math.sin(t * 0.7 + phases[i]) * 0.08 * dt;
-        if (y > 2.5) {
-          y = 0.12;
+        let y = pos.getY(i) + speeds[i] * dt * 0.25;
+        let x = pos.getX(i) + Math.sin(t * 0.72 + phases[i]) * 0.09 * dt;
+        if (y > 2.52) {
+          y = 0.10;
           x = (Math.random() - 0.5) * 3.6;
         }
         pos.setX(i, x);
         pos.setY(i, y);
       }
       pos.needsUpdate = true;
-      this.sparkleSystem.material.size = 0.085 + Math.sin(t * 2.4) * 0.015;
+      const twinkleBoost = this.isMusicPlaying ? 0.022 : 0.016;
+      this.sparkleSystem.material.size = 0.108 + Math.sin(t * 2.8) * twinkleBoost;
     }
 
-    // 3. Soft Winter Snowflakes
+    // 3. Crystalline Winter Snowflakes
     if (this.snowSystem && this.snowSystem.visible) {
       const pos = this.snowSystem.geometry.attributes.position;
       const { speeds, phases } = this.snowSystem.userData;
       for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) - speeds[i] * dt * 0.55;
-        let x = pos.getX(i) + Math.sin(t * 0.9 + phases[i]) * 0.09 * dt;
+        let y = pos.getY(i) - speeds[i] * dt * 0.52;
+        let x = pos.getX(i) + Math.sin(t * 0.95 + phases[i]) * 0.10 * dt;
         if (y < 0.05) {
-          y = 2.5;
+          y = 2.52;
           x = (Math.random() - 0.5) * 3.8;
         }
         pos.setX(i, x);
@@ -905,6 +997,15 @@ export class AnimeVRMStage {
 
     this.controls.update();
 
+    // Dynamic living rim-light shimmer synced to voice, 75-BPM Lo-Fi groove & scold flare!
+    if (this.rimLight) {
+      const voiceBoost = this.isSpeaking ? this.audioLevel * 0.42 : 0;
+      const lofiBoost = this.isMusicPlaying ? (0.5 + 0.5 * Math.sin(this.elapsed * Math.PI * 2 * (75 / 60))) * 0.24 : 0;
+      const scoldBoost = this._scoldTimer > 1.8 ? 0.55 : 0;
+      const targetRim = (this._baseRimIntensity || 1.06) + voiceBoost + lofiBoost + scoldBoost;
+      this.rimLight.intensity = THREE.MathUtils.lerp(this.rimLight.intensity, targetRim, 1 - Math.exp(-8 * dt));
+    }
+
     if (this.vrm) {
       this._applyPose(this.elapsed, dt);
       this._updateExpressions(this.elapsed, dt);
@@ -918,6 +1019,7 @@ export class AnimeVRMStage {
   dispose() {
     if (this._raf) cancelAnimationFrame(this._raf);
     clearTimeout(this._reactEmoTimeout);
+    clearTimeout(this._scoldEmoTimeout);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('pointermove', this._onPointerMove);
     this._resizeObserver?.disconnect();

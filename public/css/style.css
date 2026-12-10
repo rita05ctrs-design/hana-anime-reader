@@ -276,52 +276,53 @@ button {
   background-size: cover;
   background-position: center 42%;
   background-image: url('/img/bg-day.jpg');
-  filter: blur(1.4px) brightness(var(--sky-brightness, 1)) saturate(1.1);
-  transform: scale(1.04);
+  filter: brightness(var(--sky-brightness, 1)) saturate(1.12);
+  transform: translate3d(0, 0, 0) scale(1.04);
   transition: background-image 0.65s ease, filter 0.65s ease;
   will-change: transform;
   z-index: 0;
 }
 body.dawn .stage-bg-layer {
   background-image: url('/img/bg-day.jpg');
-  filter: blur(1.4px) brightness(var(--sky-brightness, 0.96)) saturate(1.16) hue-rotate(-6deg);
+  filter: brightness(var(--sky-brightness, 0.96)) saturate(1.18) hue-rotate(-6deg);
 }
 body.afternoon .stage-bg-layer {
   background-image: url('/img/bg-day.jpg');
-  filter: blur(1.4px) brightness(var(--sky-brightness, 1.03)) saturate(1.15) sepia(0.06);
+  filter: brightness(var(--sky-brightness, 1.03)) saturate(1.16) sepia(0.05);
 }
 body.sunset .stage-bg-layer {
   background-image: url('/img/bg-sunset.jpg');
-  filter: blur(1.4px) brightness(var(--sky-brightness, 1)) saturate(1.18);
+  filter: brightness(var(--sky-brightness, 1)) saturate(1.20);
 }
 body.night .stage-bg-layer {
   background-image: url('/img/bg-night.jpg');
-  filter: blur(1.4px) brightness(var(--sky-brightness, 0.92)) saturate(1.14);
+  filter: brightness(var(--sky-brightness, 0.94)) saturate(1.16);
 }
 
-/* Cinematic Animated Sunbeam God Rays Layer */
+/* Cinematic Volumetric Animated Sunbeam God Rays Layer */
 .stage-sunbeams {
   position: absolute;
-  inset: -25%;
+  inset: -24%;
   z-index: 1;
   pointer-events: none;
   background:
-    linear-gradient(122deg, transparent 16%, rgba(255, 238, 210, 0.22) 26%, transparent 38%),
-    linear-gradient(122deg, transparent 48%, rgba(255, 224, 232, 0.16) 56%, transparent 66%),
-    linear-gradient(122deg, transparent 72%, rgba(255, 240, 200, 0.14) 80%, transparent 88%);
+    linear-gradient(122deg, transparent 14%, rgba(255, 244, 218, 0.28) 25%, transparent 37%),
+    linear-gradient(122deg, transparent 46%, rgba(255, 224, 236, 0.22) 55%, transparent 66%),
+    linear-gradient(122deg, transparent 70%, rgba(255, 242, 206, 0.18) 79%, transparent 88%);
   mix-blend-mode: screen;
-  animation: sunbeamDrift 11s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+  animation: sunbeamDrift 10s ease-in-out infinite alternate;
   transition: opacity 0.4s ease;
 }
 body.sunset .stage-sunbeams {
   background:
-    linear-gradient(118deg, transparent 14%, rgba(255, 186, 128, 0.28) 25%, transparent 39%),
-    linear-gradient(118deg, transparent 48%, rgba(255, 160, 148, 0.22) 58%, transparent 70%);
+    linear-gradient(118deg, transparent 12%, rgba(255, 192, 128, 0.34) 24%, transparent 38%),
+    linear-gradient(118deg, transparent 46%, rgba(255, 158, 148, 0.26) 57%, transparent 70%);
 }
 body.night .stage-sunbeams {
   background:
-    linear-gradient(125deg, transparent 20%, rgba(168, 198, 255, 0.14) 30%, transparent 42%),
-    linear-gradient(125deg, transparent 58%, rgba(255, 214, 140, 0.12) 66%, transparent 78%);
+    linear-gradient(125deg, transparent 18%, rgba(168, 206, 255, 0.18) 29%, transparent 42%),
+    linear-gradient(125deg, transparent 56%, rgba(255, 218, 146, 0.15) 65%, transparent 78%);
 }
 .stage-sunbeams.fx-off {
   opacity: 0;
@@ -329,33 +330,40 @@ body.night .stage-sunbeams {
 
 @keyframes sunbeamDrift {
   0%   { transform: translate3d(-3%, -2%, 0) scale(1); opacity: 0.78; }
-  100% { transform: translate3d(3%, 2%, 0) scale(1.04); opacity: 1; }
+  100% { transform: translate3d(3%, 2%, 0) scale(1.05); opacity: 1; }
 }
 
-/* Dreamy Ambient Glow / Halo Bloom Layer */
+/* Dreamy Multi-Layered Sakura Halo Bloom Layer */
 .stage-aura {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 44%, rgba(255, 216, 228, 0.24) 0%, rgba(255, 185, 205, 0.08) 38%, transparent 68%);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 226, 238, 0.32) 0%, rgba(255, 184, 210, 0.12) 34%, transparent 66%),
+    radial-gradient(circle at 50% 24%, rgba(255, 245, 216, 0.18) 0%, transparent 48%);
   mix-blend-mode: screen;
-  animation: auraPulse 5.5s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+  animation: auraPulse 5.2s ease-in-out infinite alternate;
   transition: opacity 0.4s ease;
 }
 body.sunset .stage-aura {
-  background: radial-gradient(circle at 50% 44%, rgba(255, 200, 145, 0.28) 0%, rgba(255, 145, 130, 0.10) 40%, transparent 70%);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 204, 148, 0.34) 0%, rgba(255, 145, 134, 0.14) 38%, transparent 68%),
+    radial-gradient(circle at 50% 24%, rgba(255, 226, 174, 0.20) 0%, transparent 48%);
 }
 body.night .stage-aura {
-  background: radial-gradient(circle at 50% 44%, rgba(255, 212, 152, 0.18) 0%, rgba(154, 174, 255, 0.12) 42%, transparent 72%);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 214, 158, 0.22) 0%, rgba(154, 178, 255, 0.16) 40%, transparent 70%),
+    radial-gradient(circle at 50% 24%, rgba(196, 214, 255, 0.16) 0%, transparent 48%);
 }
 .stage-aura.fx-off {
   opacity: 0;
 }
 
 @keyframes auraPulse {
-  0%   { opacity: 0.65; transform: scale(0.98); }
-  100% { opacity: 1; transform: scale(1.04); }
+  0%   { opacity: 0.68; transform: scale3d(0.98, 0.98, 1); }
+  100% { opacity: 1; transform: scale3d(1.04, 1.04, 1); }
 }
 
 /* Cinematic depth vignette */
@@ -1142,6 +1150,8 @@ body.night .stage-aura {
   border-radius: 14px;
   border-left: 3.5px solid transparent;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 76px;
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 .segment-item:hover { background: var(--surface-soft); transform: translateX(2px); }
@@ -2350,24 +2360,136 @@ body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B
   50% { box-shadow: 0 6px 24px rgba(217, 75, 106, 0.65), 0 0 0 8px rgba(255, 146, 178, 0); }
 }
 
-/* Soft luminous breathing aura behind Hana (amplified when speaking or playing Lo-Fi!) */
+/* Soft luminous breathing aura behind Hana (amplified when speaking, playing Lo-Fi, or scolding!) */
 .stage-viewport.is-lofi .stage-aura {
-  opacity: 0.92;
-  animation: auraBreath 3.2s ease-in-out infinite;
+  opacity: 0.94;
+  animation: auraBreath 3.0s ease-in-out infinite;
 }
 .stage-viewport.is-speaking .stage-aura {
   opacity: 1;
-  animation: auraSpeakPulse 1.4s ease-in-out infinite;
+  animation: auraSpeakPulse 1.35s ease-in-out infinite;
+}
+.stage-viewport.is-scolding .stage-aura {
+  background: radial-gradient(circle at 50% 40%, rgba(255, 118, 146, 0.36) 0%, rgba(255, 178, 128, 0.14) 38%, transparent 68%);
+  opacity: 1;
 }
 
 @keyframes auraBreath {
-  0%, 100% { transform: translate(-50%, -50%) scale(0.98); opacity: 0.72; }
-  50% { transform: translate(-50%, -50%) scale(1.06); opacity: 0.96; }
+  0%, 100% { transform: scale3d(0.98, 0.98, 1); opacity: 0.74; }
+  50% { transform: scale3d(1.06, 1.06, 1); opacity: 0.98; }
 }
 
 @keyframes auraSpeakPulse {
-  0%, 100% { transform: translate(-50%, -50%) scale(1.0); opacity: 0.85; }
-  50% { transform: translate(-50%, -50%) scale(1.09); opacity: 1; }
+  0%, 100% { transform: scale3d(1.0, 1.0, 1); opacity: 0.86; }
+  50% { transform: scale3d(1.08, 1.08, 1); opacity: 1; }
+}
+
+/* Expanding Anime Shockwave Ring on Tap */
+.tap-fx-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 152, 182, 0.88);
+  box-shadow: 0 0 18px rgba(255, 120, 158, 0.55), inset 0 0 12px rgba(255, 224, 236, 0.45);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: tapRingExpand 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes tapRingExpand {
+  0% {
+    opacity: 0.95;
+    transform: translate3d(var(--rx), var(--ry), 0) scale(0.28);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx), var(--ry), 0) scale(2.15);
+  }
+}
+
+/* Cute Anime Manga Speech Bubble when poking Hana ("Hé ! Arrête et concentre-toi ! 💢") */
+.hana-poke-bubble {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  z-index: 16;
+  max-width: min(82%, 310px);
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: rgba(255, 251, 248, 0.96);
+  color: #26161B;
+  font-size: 13.8px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  text-align: center;
+  border: 2px solid rgba(217, 75, 106, 0.55);
+  box-shadow: 0 14px 34px rgba(20, 8, 14, 0.28), 0 0 0 4px rgba(255, 210, 222, 0.32);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, 10px, 0) scale(0.84);
+  will-change: transform, opacity;
+  transition: opacity 0.22s ease, transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.hana-poke-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
+  background: rgba(255, 251, 248, 0.96);
+  border-right: 2px solid rgba(217, 75, 106, 0.55);
+  border-bottom: 2px solid rgba(217, 75, 106, 0.55);
+  transform: translateX(-50%) rotate(45deg);
+}
+.hana-poke-bubble.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+body.night .hana-poke-bubble {
+  background: rgba(34, 24, 40, 0.96);
+  color: #FFF6F4;
+  border-color: rgba(240, 113, 141, 0.72);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52), 0 0 0 4px rgba(240, 113, 141, 0.22);
+}
+body.night .hana-poke-bubble::after {
+  background: rgba(34, 24, 40, 0.96);
+  border-color: rgba(240, 113, 141, 0.72);
+}
+
+/* Living rose-gold glow accent on subtitle box while Hana speaks */
+.stage-viewport.is-speaking .subtitle-box {
+  border-color: rgba(255, 162, 188, 0.48);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.40), 0 0 22px rgba(240, 113, 141, 0.22), inset 0 1px 0 rgba(255, 224, 234, 0.28);
+}
+
+/* Mobile GPU blur tuning so WebGL + Glass stays locked at silky 60 FPS on iPhone */
+@media (max-width: 920px) {
+  .mob-status-pill,
+  .mob-rail-btn .rail-ico,
+  .mob-play-capsule {
+    backdrop-filter: blur(11px) saturate(135%);
+    -webkit-backdrop-filter: blur(11px) saturate(135%);
+  }
+  .subtitle-box {
+    backdrop-filter: blur(13px) saturate(140%);
+    -webkit-backdrop-filter: blur(13px) saturate(140%);
+  }
+  body.mob-sheet-open .mob-side-rail .rail-ico,
+  body.mob-sheet-open .subtitle-box,
+  body.mob-sheet-open .mob-play-capsule {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .hana-poke-bubble {
+    top: max(56px, calc(env(safe-area-inset-top) + 46px));
+    padding: 8px 14px;
+    font-size: 13px;
+  }
 }
 
 /* Glossy anime sheen sweep on Play pill */
@@ -2455,6 +2577,7 @@ body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B
   .study-card,
   .voice-card,
   .tap-fx-particle,
+  .tap-fx-ring,
   .mob-play-main::after,
   .btn-play::after,
   .stage-aura,
