@@ -17,7 +17,7 @@ from typing import Optional
 import aiohttp
 import pymupdf
 import edge_tts
-from fastapi import FastAPI, HTTPException, UploadFile, File, Query
+from fastapi import FastAPI, HTTPException, UploadFile, File, Query, Header, Form
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -44,10 +44,11 @@ PUBLIC_DIR = BASE_DIR / "public"
 DATA_DIR = BASE_DIR / "data"
 PDF_DIR = DATA_DIR / "pdfs"
 BOOKS_DIR = DATA_DIR / "books"
+USERS_DIR = DATA_DIR / "users"
 TTS_CACHE_DIR = BASE_DIR / "cache" / "tts"
 PAGE_CACHE_DIR = BASE_DIR / "cache" / "pages"
 
-for d in (PDF_DIR, BOOKS_DIR, TTS_CACHE_DIR, PAGE_CACHE_DIR):
+for d in (PDF_DIR, BOOKS_DIR, USERS_DIR, TTS_CACHE_DIR, PAGE_CACHE_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Hana · Lectrice Anime 3D")
@@ -68,19 +69,63 @@ ALLOWED_VOICES = {
     "fr-FR-RemyMultilingualNeural",
 }
 
-_BOOK_CACHE = {}
+_BOOK_CACHE: dict[tuple[str, str], dict] = {}
 
 
-def load_book(book_id: str) -> dict:
-    if book_id in _BOOK_CACHE:
-        return _BOOK_CACHE[book_id]
+def sanitize_client_id(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "", str(raw).strip())
+    if len(cleaned) < 8:
+        return ""
+    return cleaned[:64]
+
+
+def get_user_dirs(client_id: str) -> tuple[Path, Path, Path]:
+    safe_cid = sanitize_client_id(client_id)
+    if not safe_cid:
+        raise HTTPException(status_code=400, detail="Identifiant personnel manquant.")
+    base = USERS_DIR / safe_cid
+    books_d = base / "books"
+    pdfs_d = base / "pdfs"
+    pages_d = base / "pages"
+    for d in (books_d, pdfs_d, pages_d):
+        d.mkdir(parents=True, exist_ok=True)
+    return books_d, pdfs_d, pages_d
+
+
+def load_book_with_scope(book_id: str, client_id: Optional[str] = None) -> tuple[dict, str]:
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", book_id)
+    safe_cid = sanitize_client_id(client_id)
+
+    # 1. Check THIS user's private library first (strictly isolated per user!)
+    if safe_cid:
+        u_key = (f"u:{safe_cid}", safe_id)
+        if u_key in _BOOK_CACHE:
+            return _BOOK_CACHE[u_key], safe_cid
+        u_path = USERS_DIR / safe_cid / "books" / f"{safe_id}.json"
+        if u_path.exists():
+            data = json.loads(u_path.read_text(encoding="utf-8"))
+            data["is_private"] = True
+            _BOOK_CACHE[u_key] = data
+            return data, safe_cid
+
+    # 2. Fallback to built-in shared library (e.g. Le Dieu du carnage)
+    s_key = ("shared", safe_id)
+    if s_key in _BOOK_CACHE:
+        return _BOOK_CACHE[s_key], ""
     path = BOOKS_DIR / f"{safe_id}.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="Livre introuvable")
     data = json.loads(path.read_text(encoding="utf-8"))
-    _BOOK_CACHE[safe_id] = data
-    return data
+    data["is_private"] = False
+    _BOOK_CACHE[s_key] = data
+    return data, ""
+
+
+def load_book(book_id: str, client_id: Optional[str] = None) -> dict:
+    book, _ = load_book_with_scope(book_id, client_id)
+    return book
 
 
 # ===== TTS Endpoint (Gen-3 HD Neural Voices + Smart French Context + Optional ElevenLabs/OpenAI Studio) =====
@@ -582,15 +627,19 @@ async def on_startup():
     asyncio.create_task(_prewarm_core_audio())
 
 
-# ===== Books API =====
+# ===== Books API (Built-In Shared + Per-User Private Library!) =====
 @app.get("/api/books")
-def api_list_books():
+def api_list_books(x_client_id: Optional[str] = Header(default=None)):
     books = []
+    seen_ids = set()
+
+    # 1. Built-in shared classics (always visible to everyone)
     for path in sorted(BOOKS_DIR.glob("*.json")):
         try:
-            b = load_book(path.stem)
+            b = load_book(path.stem, None)
             if b.get("pending_ocr") or len(b.get("segments", [])) == 0:
                 continue
+            seen_ids.add(b["id"])
             books.append({
                 "id": b["id"],
                 "title": b["title"],
@@ -598,39 +647,85 @@ def api_list_books():
                 "num_pages": b.get("num_pages", 1),
                 "num_segments": len(b.get("segments", [])),
                 "has_pdf": b.get("has_pdf", False),
+                "is_private": False,
             })
         except Exception:
             continue
-    # Always prioritize Le Dieu du carnage first
-    books.sort(key=lambda x: (0 if x["id"] == "le-dieu-du-carnage" else 1, x["title"]))
+
+    # 2. ONLY THIS user's private uploaded PDFs (strictly hidden from all other users!)
+    safe_cid = sanitize_client_id(x_client_id)
+    if safe_cid:
+        u_books_dir = USERS_DIR / safe_cid / "books"
+        if u_books_dir.exists():
+            for path in sorted(u_books_dir.glob("*.json")):
+                try:
+                    b = load_book(path.stem, safe_cid)
+                    if b.get("pending_ocr") or len(b.get("segments", [])) == 0:
+                        continue
+                    if b["id"] in seen_ids:
+                        continue
+                    seen_ids.add(b["id"])
+                    books.append({
+                        "id": b["id"],
+                        "title": b["title"],
+                        "author": b.get("author", "Mon PDF privé"),
+                        "num_pages": b.get("num_pages", 1),
+                        "num_segments": len(b.get("segments", [])),
+                        "has_pdf": b.get("has_pdf", False),
+                        "is_private": True,
+                    })
+                except Exception:
+                    continue
+
+    # Prioritize Le Dieu du carnage first, then user's private books alphabetically
+    books.sort(key=lambda x: (0 if x["id"] == "le-dieu-du-carnage" else 1, x["title"].lower()))
     return {"books": books}
 
 
 @app.get("/api/books/{book_id}")
-def api_get_book(book_id: str):
-    b = load_book(book_id)
-    # Exclude raw reference_corpus from payload to keep initial load super snappy
+def api_get_book(
+    book_id: str,
+    include_corpus: bool = Query(False),
+    x_client_id: Optional[str] = Header(default=None),
+):
+    b = load_book(book_id, x_client_id)
+    if include_corpus:
+        return b
+    # Exclude raw reference_corpus from normal payload to keep load super snappy
     return {k: v for k, v in b.items() if k != "reference_corpus"}
 
 
-# ===== Synchronized Original PDF Page Renderer =====
+# ===== Synchronized Original PDF Page Renderer (Per-User Scoped!) =====
 @app.get("/api/pdf/{book_id}/page/{sheet}")
-def api_pdf_page(book_id: str, sheet: int, side: str = Query("full")):
-    book = load_book(book_id)
+def api_pdf_page(
+    book_id: str,
+    sheet: int,
+    side: str = Query("full"),
+    cid: Optional[str] = Query(default=None),
+    x_client_id: Optional[str] = Header(default=None),
+):
+    eff_cid = sanitize_client_id(x_client_id or cid)
+    book, scope_cid = load_book_with_scope(book_id, eff_cid)
     pdf_file = book.get("pdf_file")
     if not pdf_file:
         raise HTTPException(status_code=404, detail="PDF non disponible")
-    pdf_path = PDF_DIR / pdf_file
+
+    if scope_cid:
+        _, pdf_dir, pages_dir = get_user_dirs(scope_cid)
+    else:
+        pdf_dir, pages_dir = PDF_DIR, PAGE_CACHE_DIR
+
+    pdf_path = pdf_dir / pdf_file
     if not pdf_path.exists():
         raise HTTPException(status_code=404, detail="Fichier PDF manquant")
 
     side_clean = side if side in ("L", "R", "full") else "full"
-    cache_file = PAGE_CACHE_DIR / f"{book['id']}_{sheet}_{side_clean}.png"
+    cache_file = pages_dir / f"{book['id']}_{sheet}_{side_clean}.png"
     if cache_file.exists():
         return Response(
             content=cache_file.read_bytes(),
             media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
+            headers={"Cache-Control": "private, max-age=86400" if scope_cid else "public, max-age=86400"},
         )
 
     try:
@@ -660,7 +755,7 @@ def api_pdf_page(book_id: str, sheet: int, side: str = Query("full")):
         return Response(
             content=png_bytes,
             media_type="image/png",
-            headers={"Cache-Control": "public, max-age=86400"},
+            headers={"Cache-Control": "private, max-age=86400" if scope_cid else "public, max-age=86400"},
         )
     finally:
         doc.close()
@@ -933,7 +1028,14 @@ class ClientOcrPayload(BaseModel):
 
 
 @app.post("/api/books/upload")
-async def api_upload_book(file: UploadFile = File(...)):
+async def api_upload_book(
+    file: UploadFile = File(...),
+    x_client_id: Optional[str] = Header(default=None),
+):
+    safe_cid = sanitize_client_id(x_client_id)
+    if not safe_cid:
+        raise HTTPException(status_code=400, detail="Session personnelle manquante — recharge la page puis réessaie.")
+
     orig_name = (file.filename or "livre.pdf").strip()
     raw_bytes = await file.read()
     if not raw_bytes:
@@ -957,22 +1059,23 @@ async def api_upload_book(file: UploadFile = File(...)):
     if slug == "le-dieu-du-carnage":
         slug = f"le-dieu-du-carnage-{int(time.time())}"
 
-    try:
-        PDF_DIR.mkdir(parents=True, exist_ok=True)
-        BOOKS_DIR.mkdir(parents=True, exist_ok=True)
-        PAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    u_books_dir, u_pdfs_dir, u_pages_dir = get_user_dirs(safe_cid)
+    cache_key = (f"u:{safe_cid}", slug)
 
+    try:
         # Clear any stale page thumbnails if re-uploading with the same filename
-        for old_png in PAGE_CACHE_DIR.glob(f"{slug}_*.png"):
+        for old_png in u_pages_dir.glob(f"{slug}_*.png"):
             try:
                 old_png.unlink()
             except Exception:
                 pass
 
-        pdf_path = PDF_DIR / f"{slug}.pdf"
+        pdf_path = u_pdfs_dir / f"{slug}.pdf"
         pdf_path.write_bytes(raw_bytes)
 
         book_data = await asyncio.to_thread(extract_generic_pdf, pdf_path, clean_stem, slug)
+        book_data["author"] = "Mon PDF privé"
+        book_data["is_private"] = True
     except HTTPException:
         raise
     except ValueError as ve:
@@ -990,9 +1093,8 @@ async def api_upload_book(file: UploadFile = File(...)):
         )
     )
     if needs_browser_ocr:
-        # Host has no system tesseract (e.g. Render Free Tier / Windows) -> hand off smoothly to browser-side OCR!
         book_data["pending_ocr"] = True
-        _BOOK_CACHE[slug] = book_data
+        _BOOK_CACHE[cache_key] = book_data
         return {
             "id": slug,
             "title": book_data["title"],
@@ -1008,9 +1110,9 @@ async def api_upload_book(file: UploadFile = File(...)):
             detail="Aucun texte lisible n'a été trouvé dans ce PDF (pages vides ou scan trop flou).",
         )
 
-    out_path = BOOKS_DIR / f"{slug}.json"
+    out_path = u_books_dir / f"{slug}.json"
     out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _BOOK_CACHE[slug] = book_data
+    _BOOK_CACHE[cache_key] = book_data
 
     return {
         "id": slug,
@@ -1018,13 +1120,22 @@ async def api_upload_book(file: UploadFile = File(...)):
         "num_pages": book_data["num_pages"],
         "num_segments": book_data["num_segments"],
         "needs_client_ocr": False,
+        "is_private": True,
     }
 
 
 @app.post("/api/books/{book_id}/ocr-pages")
-async def api_complete_client_ocr(book_id: str, payload: ClientOcrPayload):
+async def api_complete_client_ocr(
+    book_id: str,
+    payload: ClientOcrPayload,
+    x_client_id: Optional[str] = Header(default=None),
+):
+    safe_cid = sanitize_client_id(x_client_id)
+    if not safe_cid:
+        raise HTTPException(status_code=400, detail="Session personnelle manquante.")
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", book_id)
-    pending = _BOOK_CACHE.get(safe_id)
+    cache_key = (f"u:{safe_cid}", safe_id)
+    pending = _BOOK_CACHE.get(cache_key)
     if not pending:
         raise HTTPException(status_code=404, detail="Import OCR expiré, renvoie le PDF.")
 
@@ -1045,23 +1156,94 @@ async def api_complete_client_ocr(book_id: str, payload: ClientOcrPayload):
         pending["pdf_file"],
         pending["num_pages"],
     )
+    book_data["author"] = "Mon PDF privé"
+    book_data["is_private"] = True
     if not book_data["segments"]:
         raise HTTPException(status_code=422, detail="L'OCR n'a trouvé aucun texte lisible dans ce PDF.")
 
-    out_path = BOOKS_DIR / f"{safe_id}.json"
+    u_books_dir, _, _ = get_user_dirs(safe_cid)
+    out_path = u_books_dir / f"{safe_id}.json"
     out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _BOOK_CACHE[safe_id] = book_data
+    _BOOK_CACHE[cache_key] = book_data
 
     return {
         "id": safe_id,
         "title": book_data["title"],
         "num_pages": book_data["num_pages"],
         "num_segments": book_data["num_segments"],
+        "is_private": True,
     }
 
 
+@app.post("/api/books/restore")
+async def api_restore_private_book(
+    book_json: str = Form(...),
+    pdf_file: Optional[UploadFile] = File(default=None),
+    x_client_id: Optional[str] = Header(default=None),
+):
+    """Silently restores a user's IndexedDB-saved private PDF to their private server space (e.g. after Render sleep/restart)."""
+    safe_cid = sanitize_client_id(x_client_id)
+    if not safe_cid:
+        raise HTTPException(status_code=400, detail="Session personnelle manquante.")
+    try:
+        book_data = json.loads(book_json)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Données du livre invalides.")
+
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(book_data.get("id", "")))
+    if not safe_id or safe_id == "le-dieu-du-carnage":
+        raise HTTPException(status_code=400, detail="Identifiant de livre invalide.")
+
+    u_books_dir, u_pdfs_dir, _ = get_user_dirs(safe_cid)
+    book_data["id"] = safe_id
+    book_data["is_private"] = True
+    if not book_data.get("author"):
+        book_data["author"] = "Mon PDF privé"
+
+    if pdf_file is not None:
+        raw_pdf = await pdf_file.read()
+        if raw_pdf and len(raw_pdf) <= 35 * 1024 * 1024 and b"%PDF" in raw_pdf[:1024]:
+            pdf_name = f"{safe_id}.pdf"
+            (u_pdfs_dir / pdf_name).write_bytes(raw_pdf)
+            book_data["pdf_file"] = pdf_name
+            book_data["has_pdf"] = True
+
+    out_path = u_books_dir / f"{safe_id}.json"
+    out_path.write_text(json.dumps(book_data, ensure_ascii=False), encoding="utf-8")
+    _BOOK_CACHE[(f"u:{safe_cid}", safe_id)] = book_data
+    return {"ok": True, "id": safe_id}
+
+
+@app.delete("/api/books/{book_id}")
+async def api_delete_private_book(
+    book_id: str,
+    x_client_id: Optional[str] = Header(default=None),
+):
+    """Deletes ONLY from this user's private space (never affects shared books or other users)."""
+    safe_cid = sanitize_client_id(x_client_id)
+    if not safe_cid:
+        raise HTTPException(status_code=400, detail="Session personnelle manquante.")
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", book_id)
+    if not safe_id or safe_id == "le-dieu-du-carnage":
+        raise HTTPException(status_code=403, detail="Ce livre intégré ne peut pas être supprimé.")
+
+    _BOOK_CACHE.pop((f"u:{safe_cid}", safe_id), None)
+    u_books_dir, u_pdfs_dir, u_pages_dir = get_user_dirs(safe_cid)
+    for p in (u_books_dir / f"{safe_id}.json", u_pdfs_dir / f"{safe_id}.pdf"):
+        try:
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+    for png in u_pages_dir.glob(f"{safe_id}_*.png"):
+        try:
+            png.unlink()
+        except Exception:
+            pass
+    return {"ok": True, "deleted": safe_id}
+
+
 # ===== Literary & Conversational AI Brain ("Parler à Hana") =====
-import unicodedata
 
 
 class ChatRequest(BaseModel):
@@ -1747,8 +1929,8 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
 
 
 @app.post("/api/chat")
-def api_chat(req: ChatRequest):
-    book = load_book(req.book_id)
+def api_chat(req: ChatRequest, x_client_id: Optional[str] = Header(default=None)):
+    book = load_book(req.book_id, x_client_id)
 
     # 1. If a real LLM API key is configured on the server, use it first!
     llm_res = _call_optional_llm_chat(req, book)

@@ -33,6 +33,118 @@ function loadJsonPref(key, fallback) {
   }
 }
 
+// ===== Per-Device Private Identity & Persistent Browser Vault (IndexedDB) =====
+function getOrCreateClientId() {
+  const KEY = 'hana_private_client_id_v1';
+  try {
+    let cid = localStorage.getItem(KEY);
+    if (cid && /^[a-zA-Z0-9_-]{8,64}$/.test(cid)) return cid;
+    const bytes = new Uint8Array(12);
+    if (window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    cid = 'u_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(KEY, cid);
+    return cid;
+  } catch {
+    return 'u_session_' + Math.random().toString(36).slice(2, 12);
+  }
+}
+
+const CLIENT_ID = getOrCreateClientId();
+
+function apiHeaders(extra = {}) {
+  return { 'X-Client-Id': CLIENT_ID, ...extra };
+}
+
+const PrivateBookVault = (() => {
+  const DB_NAME = 'hana_private_books_v1';
+  const STORE = 'books';
+  let dbPromise = null;
+
+  function openDB() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE)) {
+              db.createObjectStore(STORE, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    return dbPromise;
+  }
+
+  async function runTx(mode, fn) {
+    const db = await openDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE, mode);
+        const store = tx.objectStore(STORE);
+        const req = fn(store);
+        req.onsuccess = () => resolve(req.result ?? true);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  return {
+    put: (record) => runTx('readwrite', (s) => s.put(record)),
+    get: (id) => runTx('readonly', (s) => s.get(id)),
+    getAll: async () => (await runTx('readonly', (s) => s.getAll())) || [],
+    remove: (id) => runTx('readwrite', (s) => s.delete(id)),
+  };
+})();
+
+async function restorePrivateBookToServer(record) {
+  if (!record?.bookData) return false;
+  try {
+    const fd = new FormData();
+    fd.append('book_json', JSON.stringify(record.bookData));
+    if (record.pdfBlob) {
+      fd.append('pdf_file', record.pdfBlob, `${record.id}.pdf`);
+    }
+    const res = await fetch('/api/books/restore', {
+      method: 'POST',
+      headers: apiHeaders(),
+      body: fd,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function getSavedBookPos(bookId) {
+  try {
+    const v = parseInt(localStorage.getItem(`hana_book_pos_${bookId}`) || '0', 10);
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBookPos(bookId, idx) {
+  if (!bookId) return;
+  try {
+    localStorage.setItem(`hana_book_pos_${bookId}`, String(Math.max(0, idx)));
+  } catch {}
+}
+
 const state = {
   books: [],
   book: null,
@@ -256,50 +368,160 @@ function highlightSubtitleWord(wordIdx) {
   _lastSubWordIdx = wordIdx;
 }
 
-// ===== Book Loading & Rendering =====
+// ===== Book Loading & Rendering (Shared Classics + Per-User Persistent Private Vault) =====
 async function loadBookList() {
-  const res = await fetch('/api/books');
-  const data = await res.json();
-  state.books = data.books || [];
+  let serverBooks = [];
+  try {
+    const res = await fetch('/api/books', { headers: apiHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      serverBooks = data.books || [];
+    }
+  } catch {}
+
+  const localRecords = await PrivateBookVault.getAll();
+  const mergedMap = new Map();
+  serverBooks.forEach((b) => mergedMap.set(b.id, b));
+
+  // Merge any personal PDFs stored in this browser's IndexedDB (even if Render restarted!)
+  for (const rec of localRecords) {
+    if (!rec?.id || !rec?.bookData) continue;
+    if (!mergedMap.has(rec.id)) {
+      const bd = rec.bookData;
+      mergedMap.set(rec.id, {
+        id: rec.id,
+        title: bd.title || rec.id,
+        author: bd.author || 'Mon PDF privé',
+        num_pages: bd.num_pages || 1,
+        num_segments: (bd.segments || []).length,
+        has_pdf: !!rec.pdfBlob || !!bd.has_pdf,
+        is_private: true,
+        localOnly: true,
+      });
+    } else {
+      const existing = mergedMap.get(rec.id);
+      existing.is_private = true;
+    }
+  }
+
+  state.books = Array.from(mergedMap.values()).sort((a, b) => {
+    if (a.id === 'le-dieu-du-carnage') return -1;
+    if (b.id === 'le-dieu-du-carnage') return 1;
+    return (a.title || '').localeCompare(b.title || '', 'fr');
+  });
   renderBookSelectors();
+}
+
+async function deletePrivateBook(bookId) {
+  if (!bookId || bookId === 'le-dieu-du-carnage') return;
+  await PrivateBookVault.remove(bookId);
+  try {
+    localStorage.removeItem(`hana_book_pos_${bookId}`);
+    if (localStorage.getItem('hana_last_book_id') === bookId) {
+      localStorage.removeItem('hana_last_book_id');
+    }
+  } catch {}
+  try {
+    await fetch(`/api/books/${encodeURIComponent(bookId)}`, {
+      method: 'DELETE',
+      headers: apiHeaders(),
+    });
+  } catch {}
+
+  await loadBookList();
+  if (state.book?.id === bookId) {
+    const fallback = state.books[0]?.id || 'le-dieu-du-carnage';
+    await openBook(fallback);
+  }
+  showToast('PDF personnel supprimé de ta bibliothèque 🗑️');
 }
 
 function renderBookSelectors() {
   const sel = $('book-select');
   sel.innerHTML = state.books
-    .map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.title)}${b.author ? ' — ' + escapeHtml(b.author) : ''}</option>`)
+    .map((b) => `<option value="${escapeHtml(b.id)}">${b.is_private ? '🔒 ' : ''}${escapeHtml(b.title)}${b.author ? ' — ' + escapeHtml(b.author) : ''}</option>`)
     .join('');
   if (state.book) sel.value = state.book.id;
 
   const list = $('book-list');
   list.innerHTML = state.books.map((b) => `
     <div class="book-row ${state.book && state.book.id === b.id ? 'active' : ''}">
-      <div>
-        <div style="font-weight:700;font-size:13.5px;">${escapeHtml(b.title)}</div>
+      <div style="min-width:0;">
+        <div style="font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>${escapeHtml(b.title)}</span>
+          ${b.is_private ? '<span class="book-priv-badge">🔒 Privé</span>' : ''}
+        </div>
         <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(b.author || 'Document PDF')} · ${b.num_pages} pages · ${b.num_segments} passages</div>
       </div>
-      <button class="btn-pill ${state.book && state.book.id === b.id ? 'primary' : ''}" data-open-book="${escapeHtml(b.id)}">
-        ${state.book && state.book.id === b.id ? 'Ouvert' : 'Ouvrir'}
-      </button>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button class="btn-pill ${state.book && state.book.id === b.id ? 'primary' : ''}" data-open-book="${escapeHtml(b.id)}">
+          ${state.book && state.book.id === b.id ? 'Ouvert' : 'Ouvrir'}
+        </button>
+        ${b.is_private ? `<button type="button" class="btn-del-book" data-del-book="${escapeHtml(b.id)}" title="Supprimer ce PDF privé">🗑️</button>` : ''}
+      </div>
     </div>
   `).join('');
 
   list.querySelectorAll('[data-open-book]').forEach((btn) => {
     btn.addEventListener('click', () => openBook(btn.dataset.openBook));
   });
+  list.querySelectorAll('[data-del-book]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deletePrivateBook(btn.dataset.delBook);
+    });
+  });
 }
 
 async function openBook(bookId) {
   stopAllSpeech();
-  const res = await fetch(`/api/books/${encodeURIComponent(bookId)}`);
-  if (!res.ok) {
+  let loadedBook = null;
+  let restoredFromVault = false;
+  const metaEntry = state.books.find((b) => b.id === bookId);
+
+  if (!metaEntry?.localOnly) {
+    try {
+      const res = await fetch(`/api/books/${encodeURIComponent(bookId)}`, { headers: apiHeaders() });
+      if (res.ok) {
+        loadedBook = await res.json();
+      }
+    } catch {}
+  }
+
+  // If server no longer has it (e.g. Render restarted!), load INSTANTLY from this device's IndexedDB vault & re-sync silently!
+  if (!loadedBook) {
+    const rec = await PrivateBookVault.get(bookId);
+    if (rec?.bookData) {
+      loadedBook = rec.bookData;
+      restoredFromVault = true;
+      restorePrivateBookToServer(rec).then((ok) => {
+        if (ok && state.book?.id === bookId) {
+          if (metaEntry) metaEntry.localOnly = false;
+          state.lastPdfKey = '';
+          syncPdfToSegment(state.currentIndex);
+        }
+      });
+    }
+  }
+
+  if (!loadedBook) {
     showToast('Impossible de charger ce livre.');
+    if (bookId !== 'le-dieu-du-carnage') {
+      await openBook('le-dieu-du-carnage');
+    }
     return;
   }
-  state.book = await res.json();
-  state.currentIndex = 0;
+
+  state.book = loadedBook;
+  const maxIdx = Math.max(0, (state.book.segments?.length || 1) - 1);
+  const savedIdx = Math.min(maxIdx, getSavedBookPos(state.book.id));
+  state.currentIndex = savedIdx;
   state.lastPdfKey = '';
   state.quizState = { index: 0, score: 0, answered: false };
+
+  try {
+    localStorage.setItem('hana_last_book_id', state.book.id);
+  } catch {}
 
   $('active-book-subtitle').textContent = `${state.book.title}${state.book.author ? ' · ' + state.book.author : ''}`;
   $('book-select').value = state.book.id;
@@ -308,10 +530,12 @@ async function openBook(bookId) {
   renderPhaseJump();
   renderStudySection();
   initChatWelcome();
-  updateProgressUI(0);
-  syncPdfToSegment(0);
-  // Pre-warm opening 5 passages into browser RAM for instant 0ms Play!
-  setTimeout(() => prefetchAhead(-1, 5), 600);
+  updateProgressUI(savedIdx);
+  if (!restoredFromVault) {
+    syncPdfToSegment(savedIdx);
+  }
+  // Pre-warm next 5 passages from current reading spot into browser RAM for instant 0ms Play!
+  setTimeout(() => prefetchAhead(savedIdx - 1, 5), 600);
 }
 
 function renderBookSegments(filterQuery = '') {
@@ -483,6 +707,7 @@ function updateProgressUI(idx) {
 
   $('progress-stats').textContent = `${idx + 1} / ${total} · ${pct}%`;
   if (seg) {
+    saveBookPos(state.book.id, idx);
     $('current-phase-label').textContent = `Page ${seg.page}${seg.phase ? ' · ' + seg.phase : ''}`;
     const mobPage = $('mob-page-badge');
     if (mobPage) mobPage.textContent = `p. ${seg.page}`;
@@ -499,7 +724,7 @@ function syncPdfToSegment(idx) {
   state.lastPdfKey = key;
   state.currentPdfPageIdx = idx;
 
-  const url = `/api/pdf/${encodeURIComponent(state.book.id)}/page/${sheet}?side=${encodeURIComponent(side)}`;
+  const url = `/api/pdf/${encodeURIComponent(state.book.id)}/page/${sheet}?side=${encodeURIComponent(side)}&cid=${encodeURIComponent(CLIENT_ID)}`;
   $('pdf-page-img').src = url;
   $('pdf-page-title').textContent = `Page ${seg.page} du livre original`;
   $('pdf-caption').textContent = seg.phase
@@ -1083,18 +1308,29 @@ async function sendChatMessage(rawText) {
 
   try {
     const seg = state.book.segments?.[state.currentIndex];
-    const resp = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        book_id: state.book.id,
-        message: msg,
-        current_page: seg?.page || 1,
-        current_text: seg?.text || '',
-        char_name: state.charName,
-        history: historySnapshot,
-      }),
+    const payload = JSON.stringify({
+      book_id: state.book.id,
+      message: msg,
+      current_page: seg?.page || 1,
+      current_text: seg?.text || '',
+      char_name: state.charName,
+      history: historySnapshot,
     });
+    let resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: payload,
+    });
+    if (resp.status === 404 && state.book.is_private) {
+      const rec = await PrivateBookVault.get(state.book.id);
+      if (rec && await restorePrivateBookToServer(rec)) {
+        resp = await fetch('/api/chat', {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: payload,
+        });
+      }
+    }
     const data = await resp.json();
     stage.setThinking(false);
     showChatTyping(false);
@@ -1525,7 +1761,7 @@ async function runClientSidePdfOcr(bookId, numPages, statusEl) {
   try {
     for (let p = 0; p < numPages; p++) {
       statusEl.textContent = `🔍 Lecture optique (OCR) en cours : page ${p + 1} / ${numPages}…`;
-      const imgUrl = `/api/pdf/${encodeURIComponent(bookId)}/page/${p}?side=full`;
+      const imgUrl = `/api/pdf/${encodeURIComponent(bookId)}/page/${p}?side=full&cid=${encodeURIComponent(CLIENT_ID)}`;
       const { data: { text } } = await worker.recognize(imgUrl);
       if (text && text.trim()) {
         pages.push({ page: p, text: text.trim() });
@@ -1538,7 +1774,7 @@ async function runClientSidePdfOcr(bookId, numPages, statusEl) {
   statusEl.textContent = '✨ Finalisation du livre et création du résumé…';
   const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/ocr-pages`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: apiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ pages }),
   });
   if (!res.ok) {
@@ -1564,7 +1800,11 @@ async function handlePdfUpload(file) {
   formData.append('file', file);
 
   try {
-    const res = await fetch('/api/books/upload', { method: 'POST', body: formData });
+    const res = await fetch('/api/books/upload', {
+      method: 'POST',
+      headers: apiHeaders(),
+      body: formData,
+    });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Erreur HTTP ${res.status}`);
@@ -1575,8 +1815,24 @@ async function handlePdfUpload(file) {
       data = await runClientSidePdfOcr(data.id, data.ocr_pages || data.num_pages || 1, statusEl);
     }
 
-    statusEl.textContent = `✅ « ${data.title} » importé (${data.num_pages} pages, ${data.num_segments} passages) !`;
-    showToast(`Livre « ${data.title} » prêt à être lu par ${state.charName} ! 🌸`, 3600);
+    // Save privately inside THIS device's IndexedDB so it stays ONLY yours AND survives closing the page / Render restarts!
+    try {
+      const fullRes = await fetch(`/api/books/${encodeURIComponent(data.id)}?include_corpus=1`, {
+        headers: apiHeaders(),
+      });
+      if (fullRes.ok) {
+        const fullBookData = await fullRes.json();
+        await PrivateBookVault.put({
+          id: data.id,
+          bookData: fullBookData,
+          pdfBlob: file,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {}
+
+    statusEl.textContent = `✅ « ${data.title} » sauvegardé en privé sur ton appareil (${data.num_pages} pages, ${data.num_segments} passages) !`;
+    showToast(`🔒 « ${data.title} » enregistré dans ta bibliothèque privée !`, 3800);
     await loadBookList();
     await openBook(data.id);
     if (window.innerWidth <= 920) {
@@ -2301,7 +2557,10 @@ async function init() {
   stage.loadModel('/models/AvatarSample_B.vrm');
   await loadBookList();
   if (state.books.length > 0) {
-    await openBook(state.books[0].id);
+    let lastId = null;
+    try { lastId = localStorage.getItem('hana_last_book_id'); } catch {}
+    const target = state.books.find((b) => b.id === lastId) || state.books[0];
+    await openBook(target.id);
   }
 }
 
