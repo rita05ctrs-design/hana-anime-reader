@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=8" />
+  <link rel="stylesheet" href="/css/style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -430,7 +430,7 @@
             <p class="muted">Ajoute n’importe quel livre ou cours en PDF : Hana extrait le texte (avec OCR français automatique si c’est un scan), crée un résumé simple et peut le lire en 3D !</p>
 
             <div class="dropzone" id="pdf-dropzone">
-              <input type="file" id="pdf-upload-input" accept=".pdf" hidden />
+              <input type="file" id="pdf-upload-input" accept="application/pdf,.pdf" hidden />
               <div style="font-size:28px;margin-bottom:6px;">📖</div>
               <div style="font-weight:800;margin-bottom:4px;">Glisse un PDF ici ou clique pour choisir un livre</div>
               <div id="upload-status" style="font-size:12px;color:var(--ink-muted);">Formats acceptés : PDF texte ou PDF scanné (jusqu’à 35 Mo)</div>
@@ -497,6 +497,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=8"></script>
+  <script type="module" src="/js/app.js?v=9"></script>
 </body>
 </html>

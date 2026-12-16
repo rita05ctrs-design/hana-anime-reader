@@ -10,6 +10,7 @@ import hashlib
 import asyncio
 import tempfile
 import subprocess
+import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -22,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg"))
+HAS_TESSERACT = bool(shutil.which("tesseract"))
 
 try:
     import numpy as np
@@ -587,6 +589,8 @@ def api_list_books():
     for path in sorted(BOOKS_DIR.glob("*.json")):
         try:
             b = load_book(path.stem)
+            if b.get("pending_ocr") or len(b.get("segments", [])) == 0:
+                continue
             books.append({
                 "id": b["id"],
                 "title": b["title"],
@@ -629,8 +633,15 @@ def api_pdf_page(book_id: str, sheet: int, side: str = Query("full")):
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
-    doc = pymupdf.open(str(pdf_path))
     try:
+        doc = pymupdf.open(str(pdf_path))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Impossible d'ouvrir ce PDF : {e}")
+    try:
+        if doc.needs_pass:
+            doc.authenticate("")
+        if len(doc) == 0:
+            raise HTTPException(status_code=400, detail="Ce PDF ne contient aucune page")
         idx = max(0, min(len(doc) - 1, sheet))
         page = doc[idx]
         r = page.rect
@@ -642,7 +653,10 @@ def api_pdf_page(book_id: str, sheet: int, side: str = Query("full")):
             clip = r
         pix = page.get_pixmap(dpi=150, clip=clip)
         png_bytes = pix.tobytes("png")
-        cache_file.write_bytes(png_bytes)
+        try:
+            cache_file.write_bytes(png_bytes)
+        except Exception:
+            pass
         return Response(
             content=png_bytes,
             media_type="image/png",
@@ -652,50 +666,67 @@ def api_pdf_page(book_id: str, sheet: int, side: str = Query("full")):
         doc.close()
 
 
-# ===== Upload Any New PDF Book (with automatic OCR fallback!) =====
-def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
-    doc = pymupdf.open(str(pdf_path))
-    num_pages = len(doc)
+# ===== Upload Any New PDF Book (Zero-Crash + Automatic Server/Browser OCR!) =====
+def _build_book_data_from_pages(
+    pages_text: list[tuple[int, str]],
+    title: str,
+    book_id: str,
+    pdf_filename: str,
+    num_pages: int,
+) -> dict:
     segments = []
     seg_id = 0
     all_text_blocks = []
 
-    max_pages = min(num_pages, 120)
-    for pno in range(max_pages):
-        page = doc[pno]
-        txt = page.get_text("text").strip()
-        if len(txt) < 35:
-            # Automatic OCR fallback on scanned PDFs (first 25 pages fast)
-            if pno < 25:
-                pix = page.get_pixmap(dpi=170, colorspace=pymupdf.csGRAY)
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-                    tmp_png = tf.name
-                    pix.save(tmp_png)
-                try:
-                    res = subprocess.run(
-                        ["tesseract", tmp_png, "stdout", "-l", "fra", "--psm", "6"],
-                        capture_output=True, text=True, timeout=35
-                    )
-                    txt = res.stdout.strip()
-                finally:
-                    if os.path.exists(tmp_png):
-                        os.remove(tmp_png)
+    for pno, raw_txt in pages_text:
+        txt = (raw_txt or "").strip()
         if not txt:
             continue
-
         all_text_blocks.append({"source": f"Page {pno + 1}", "text": txt})
-        # Split into comfortable reading paragraphs (max ~320 chars per TTS turn)
         raw_paras = re.split(r"\n\s*\n+", txt)
         for para in raw_paras:
             clean = re.sub(r"-\s*\n\s*", "", para)
             clean = re.sub(r"\s+", " ", clean).strip()
             if len(clean) < 3:
                 continue
-            # Sub-split very long paragraphs on sentence boundaries
             if len(clean) > 340:
-                sents = re.split(r"(?<=[.!?])\s+", clean)
+                sents = re.split(r"(?<=[.!?…])\s+", clean)
                 buf = ""
                 for s in sents:
+                    # Hard-split mega run-on sentences without punctuation so TTS stays fast
+                    while len(s) > 340:
+                        cut = s.rfind(" ", 0, 310)
+                        if cut < 120:
+                            cut = 310
+                        piece, s = s[:cut].strip(), s[cut:].strip()
+                        if buf:
+                            segments.append({
+                                "id": seg_id,
+                                "page": pno + 1,
+                                "sheet": pno,
+                                "side": "full",
+                                "phase": f"Page {pno + 1}",
+                                "speaker": None,
+                                "type": "dialogue",
+                                "text": buf.strip(),
+                                "tts_text": buf.strip(),
+                                "footnotes": [],
+                            })
+                            seg_id += 1
+                            buf = ""
+                        segments.append({
+                            "id": seg_id,
+                            "page": pno + 1,
+                            "sheet": pno,
+                            "side": "full",
+                            "phase": f"Page {pno + 1}",
+                            "speaker": None,
+                            "type": "dialogue",
+                            "text": piece,
+                            "tts_text": piece,
+                            "footnotes": [],
+                        })
+                        seg_id += 1
                     if len(buf) + len(s) > 320 and buf:
                         segments.append({
                             "id": seg_id,
@@ -741,7 +772,6 @@ def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
                     "footnotes": [],
                 })
                 seg_id += 1
-    doc.close()
 
     # Auto-generate simple extractive summary & key points for any uploaded PDF!
     sample_bullets = []
@@ -770,7 +800,7 @@ def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
         "id": book_id,
         "title": title,
         "author": "Document importé",
-        "pdf_file": pdf_path.name,
+        "pdf_file": pdf_filename,
         "has_pdf": True,
         "is_spread_pdf": False,
         "num_pages": num_pages,
@@ -811,25 +841,172 @@ def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
     }
 
 
+def _run_tesseract_on_page(page, pno: int) -> str:
+    """Safe, cross-platform (Linux + Windows) single-page Tesseract OCR helper."""
+    if not HAS_TESSERACT:
+        return ""
+    tmp_png = PAGE_CACHE_DIR / f"_tmp_ocr_{os.getpid()}_{int(time.time() * 1000)}_{pno}.png"
+    try:
+        pix = page.get_pixmap(dpi=160, colorspace=pymupdf.csGRAY)
+        pix.save(str(tmp_png))
+        # Try French first; if fra traineddata isn't installed on the host, fall back to default lang
+        for cmd in (
+            ["tesseract", str(tmp_png), "stdout", "-l", "fra", "--psm", "6"],
+            ["tesseract", str(tmp_png), "stdout", "--psm", "6"],
+        ):
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                if res.returncode == 0 and res.stdout.strip():
+                    return res.stdout.strip()
+            except Exception:
+                continue
+        return ""
+    except Exception:
+        return ""
+    finally:
+        try:
+            if tmp_png.exists():
+                tmp_png.unlink()
+        except Exception:
+            pass
+
+
+def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
+    try:
+        doc = pymupdf.open(str(pdf_path))
+    except Exception as e:
+        raise ValueError(f"Ce fichier n'est pas un PDF valide ou est endommagé ({e}).")
+
+    try:
+        if doc.needs_pass:
+            if not doc.authenticate(""):
+                raise ValueError("Ce PDF est protégé par un mot de passe. Déverrouille-le d'abord puis réessaie.")
+
+        num_pages = len(doc)
+        if num_pages == 0:
+            raise ValueError("Ce PDF ne contient aucune page.")
+
+        max_pages = min(num_pages, 300)
+        pages_text: list[tuple[int, str]] = []
+        pages_needing_ocr: list[int] = []
+        total_native_chars = 0
+
+        # Pass 1: Fast native text extraction (never touches tesseract!)
+        for pno in range(max_pages):
+            page = doc[pno]
+            txt = (page.get_text("text") or "").strip()
+            if len(txt) < 10:
+                # Try block extraction in case text is inside special layout boxes
+                try:
+                    blocks = page.get_text("blocks") or []
+                    btxt = "\n\n".join(str(b[4]).strip() for b in blocks if len(b) > 4 and str(b[4]).strip())
+                    if len(btxt) > len(txt):
+                        txt = btxt
+                except Exception:
+                    pass
+            if txt:
+                total_native_chars += len(txt)
+                pages_text.append((pno, txt))
+            elif pno < 25:
+                try:
+                    if page.get_images():
+                        pages_needing_ocr.append(pno)
+                except Exception:
+                    pages_needing_ocr.append(pno)
+
+        # Pass 2: Only run server-side OCR if the PDF is genuinely scanned (very little native text) AND tesseract exists!
+        if HAS_TESSERACT and pages_needing_ocr and total_native_chars < 300:
+            ocr_results: dict[int, str] = {pno: txt for pno, txt in pages_text}
+            for pno in pages_needing_ocr[:25]:
+                ocr_txt = _run_tesseract_on_page(doc[pno], pno)
+                if ocr_txt:
+                    ocr_results[pno] = ocr_txt
+            pages_text = sorted(ocr_results.items(), key=lambda kv: kv[0])
+    finally:
+        doc.close()
+
+    return _build_book_data_from_pages(pages_text, title, book_id, pdf_path.name, num_pages)
+
+
+class ClientOcrPayload(BaseModel):
+    pages: list[dict]
+
+
 @app.post("/api/books/upload")
 async def api_upload_book(file: UploadFile = File(...)):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Merci d'envoyer un fichier .pdf")
+    orig_name = (file.filename or "livre.pdf").strip()
     raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Le fichier envoyé est vide.")
     if len(raw_bytes) > 35 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="PDF trop volumineux (max 35 Mo)")
+        raise HTTPException(status_code=400, detail="PDF trop volumineux (max 35 Mo).")
 
-    clean_stem = re.sub(r"[^a-zA-Z0-9àâäéèêëîïôöùûüç _-]", "", Path(file.filename).stem).strip() or "livre"
-    slug = re.sub(r"[^a-z0-9]+", "-", clean_stem.lower()).strip("-") or f"livre-{int(time.time())}"
+    is_pdf_ext = orig_name.lower().endswith(".pdf")
+    is_pdf_mime = (file.content_type or "").lower() == "application/pdf"
+    has_pdf_magic = b"%PDF" in raw_bytes[:1024]
+    if not (is_pdf_ext or is_pdf_mime or has_pdf_magic):
+        raise HTTPException(status_code=400, detail="Merci d'envoyer un vrai fichier .pdf !")
+    if not has_pdf_magic:
+        raise HTTPException(status_code=400, detail="Ce fichier ne ressemble pas à un vrai PDF (fichier corrompu ou non téléchargé d'iCloud).")
+
+    stem_raw = Path(orig_name).stem or "livre"
+    clean_stem = re.sub(r"[^a-zA-Z0-9àâäéèêëîïôöùûüçÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ _'-]", " ", stem_raw)
+    clean_stem = re.sub(r"\s+", " ", clean_stem).strip()[:80] or "Mon livre"
+    ascii_stem = unicodedata.normalize("NFKD", clean_stem).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_stem.lower()).strip("-") or f"livre-{int(time.time())}"
     if slug == "le-dieu-du-carnage":
         slug = f"le-dieu-du-carnage-{int(time.time())}"
 
-    pdf_path = PDF_DIR / f"{slug}.pdf"
-    pdf_path.write_bytes(raw_bytes)
+    try:
+        PDF_DIR.mkdir(parents=True, exist_ok=True)
+        BOOKS_DIR.mkdir(parents=True, exist_ok=True)
+        PAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-    book_data = await asyncio.to_thread(extract_generic_pdf, pdf_path, clean_stem, slug)
+        # Clear any stale page thumbnails if re-uploading with the same filename
+        for old_png in PAGE_CACHE_DIR.glob(f"{slug}_*.png"):
+            try:
+                old_png.unlink()
+            except Exception:
+                pass
+
+        pdf_path = PDF_DIR / f"{slug}.pdf"
+        pdf_path.write_bytes(raw_bytes)
+
+        book_data = await asyncio.to_thread(extract_generic_pdf, pdf_path, clean_stem, slug)
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Impossible de traiter ce PDF : {str(e)[:180]}")
+
+    total_extracted_chars = sum(len(s.get("text", "")) for s in book_data["segments"])
+    needs_browser_ocr = (
+        not HAS_TESSERACT
+        and book_data["num_pages"] > 0
+        and (
+            not book_data["segments"]
+            or (total_extracted_chars < 140 and book_data["num_pages"] >= 2)
+        )
+    )
+    if needs_browser_ocr:
+        # Host has no system tesseract (e.g. Render Free Tier / Windows) -> hand off smoothly to browser-side OCR!
+        book_data["pending_ocr"] = True
+        _BOOK_CACHE[slug] = book_data
+        return {
+            "id": slug,
+            "title": book_data["title"],
+            "num_pages": book_data["num_pages"],
+            "num_segments": 0,
+            "needs_client_ocr": True,
+            "ocr_pages": min(book_data["num_pages"], 25),
+        }
+
     if not book_data["segments"]:
-        raise HTTPException(status_code=422, detail="Impossible d'extraire du texte de ce PDF.")
+        raise HTTPException(
+            status_code=422,
+            detail="Aucun texte lisible n'a été trouvé dans ce PDF (pages vides ou scan trop flou).",
+        )
 
     out_path = BOOKS_DIR / f"{slug}.json"
     out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -837,6 +1014,46 @@ async def api_upload_book(file: UploadFile = File(...)):
 
     return {
         "id": slug,
+        "title": book_data["title"],
+        "num_pages": book_data["num_pages"],
+        "num_segments": book_data["num_segments"],
+        "needs_client_ocr": False,
+    }
+
+
+@app.post("/api/books/{book_id}/ocr-pages")
+async def api_complete_client_ocr(book_id: str, payload: ClientOcrPayload):
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", book_id)
+    pending = _BOOK_CACHE.get(safe_id)
+    if not pending:
+        raise HTTPException(status_code=404, detail="Import OCR expiré, renvoie le PDF.")
+
+    pages_text: list[tuple[int, str]] = []
+    for item in payload.pages:
+        try:
+            pno = int(item.get("page", 0))
+            txt = str(item.get("text", "") or "").strip()
+            if txt:
+                pages_text.append((pno, txt))
+        except Exception:
+            continue
+
+    book_data = _build_book_data_from_pages(
+        pages_text,
+        pending["title"],
+        safe_id,
+        pending["pdf_file"],
+        pending["num_pages"],
+    )
+    if not book_data["segments"]:
+        raise HTTPException(status_code=422, detail="L'OCR n'a trouvé aucun texte lisible dans ce PDF.")
+
+    out_path = BOOKS_DIR / f"{safe_id}.json"
+    out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    _BOOK_CACHE[safe_id] = book_data
+
+    return {
+        "id": safe_id,
         "title": book_data["title"],
         "num_pages": book_data["num_pages"],
         "num_segments": book_data["num_segments"],

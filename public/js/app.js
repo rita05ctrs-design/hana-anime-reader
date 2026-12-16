@@ -1500,14 +1500,65 @@ function setReaderView(mode) {
   }
 }
 
-// ===== PDF Book Upload =====
+// ===== PDF Book Upload (with Automatic Browser OCR Fallback for Scanned PDFs!) =====
+let _tesseractLoader = null;
+function loadTesseractJs() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!_tesseractLoader) {
+    _tesseractLoader = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.async = true;
+      s.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Tesseract.js introuvable')));
+      s.onerror = () => reject(new Error('Impossible de charger le moteur OCR'));
+      document.head.appendChild(s);
+    });
+  }
+  return _tesseractLoader;
+}
+
+async function runClientSidePdfOcr(bookId, numPages, statusEl) {
+  statusEl.textContent = '🔍 PDF scanné détecté ! Chargement de la lecture optique (OCR français)…';
+  const Tesseract = await loadTesseractJs();
+  const worker = await Tesseract.createWorker('fra');
+  const pages = [];
+  try {
+    for (let p = 0; p < numPages; p++) {
+      statusEl.textContent = `🔍 Lecture optique (OCR) en cours : page ${p + 1} / ${numPages}…`;
+      const imgUrl = `/api/pdf/${encodeURIComponent(bookId)}/page/${p}?side=full`;
+      const { data: { text } } = await worker.recognize(imgUrl);
+      if (text && text.trim()) {
+        pages.push({ page: p, text: text.trim() });
+      }
+    }
+  } finally {
+    await worker.terminate();
+  }
+
+  statusEl.textContent = '✨ Finalisation du livre et création du résumé…';
+  const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/ocr-pages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pages }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Erreur OCR HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
 async function handlePdfUpload(file) {
-  if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
+  const isPdf = file && (
+    file.name.toLowerCase().endsWith('.pdf')
+    || (file.type || '').toLowerCase() === 'application/pdf'
+  );
+  if (!isPdf) {
     showToast('Choisis un fichier .pdf !');
     return;
   }
   const statusEl = $('upload-status');
-  statusEl.textContent = `Extraction et analyse de « ${file.name} » en cours (OCR automatique si scanné)…`;
+  statusEl.textContent = `📖 Extraction et analyse de « ${file.name} » en cours…`;
 
   const formData = new FormData();
   formData.append('file', file);
@@ -1518,15 +1569,24 @@ async function handlePdfUpload(file) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Erreur HTTP ${res.status}`);
     }
-    const data = await res.json();
+    let data = await res.json();
+
+    if (data.needs_client_ocr) {
+      data = await runClientSidePdfOcr(data.id, data.ocr_pages || data.num_pages || 1, statusEl);
+    }
+
     statusEl.textContent = `✅ « ${data.title} » importé (${data.num_pages} pages, ${data.num_segments} passages) !`;
-    showToast(`Livre « ${data.title} » prêt à être lu par ${state.charName} !`);
+    showToast(`Livre « ${data.title} » prêt à être lu par ${state.charName} ! 🌸`, 3600);
     await loadBookList();
     await openBook(data.id);
-    switchTab('reader');
+    if (window.innerWidth <= 920) {
+      openMobileTab('reader');
+    } else {
+      switchTab('reader');
+    }
   } catch (err) {
-    statusEl.textContent = `Erreur : ${err.message}`;
-    showToast(`Erreur d’import : ${err.message}`, 4000);
+    statusEl.textContent = `❌ ${err.message}`;
+    showToast(`Erreur d’import : ${err.message}`, 4500);
   }
 }
 
