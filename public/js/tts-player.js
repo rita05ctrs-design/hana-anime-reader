@@ -593,7 +593,7 @@ export class NeuralTTSPlayer {
 // Cozy Anime Lo-Fi Study Music (HTML5 <audio> MP3 loop — works 100% on iPhone even in Silent Mode!)
 export class AmbientStudyAudio {
   constructor() {
-    this.audio = new Audio('/audio/lofi-anime.mp3');
+    this.audio = new Audio('/audio/lofi-anime.mp3?v=2');
     this.audio.loop = true;
     this.audio.preload = 'auto';
     this.audio.playsInline = true;
@@ -602,8 +602,8 @@ export class AmbientStudyAudio {
     this.audio.crossOrigin = 'anonymous';
     this.enabled = false;
     this.ducked = false;
-    this.baseVolume = 0.78;
-    this.duckVolume = 0.32;
+    this.baseVolume = 0.52;
+    this.duckVolume = 0.18;
     this._fadeRaf = null;
   }
 

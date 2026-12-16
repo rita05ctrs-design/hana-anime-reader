@@ -1,5 +1,5 @@
 import { AnimeVRMStage } from './vrm-stage.js?v=8';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=8';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=10';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
