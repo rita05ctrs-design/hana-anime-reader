@@ -868,7 +868,7 @@ def _build_book_data_from_pages(
                 })
                 seg_id += 1
 
-    # Auto-generate simple extractive summary & key points for any uploaded PDF!
+    # Auto-generate rich exam study pack (summary, key themes, figures, quotes, dissertation plans & quiz) for ANY uploaded PDF!
     sample_bullets = []
     if segments:
         step = max(1, len(segments) // 6)
@@ -891,10 +891,181 @@ def _build_book_data_from_pages(
                 "start_index": s["id"],
             })
 
+    # Extract meaningful keywords/themes & proper figures from the real text
+    fr_stop = {
+        "dans", "pour", "avec", "sans", "mais", "donc", "alors", "comme", "quand", "cette", "cest",
+        "etre", "avoir", "faire", "dire", "tout", "tous", "toute", "toutes", "plus", "moins", "tres",
+        "bien", "aussi", "elle", "elles", "nous", "vous", "leur", "leurs", "sont", "etait", "etaient",
+        "avait", "avaient", "apres", "avant", "entre", "encore", "toujours", "jamais", "meme", "autres",
+        "autre", "celui", "celle", "ceux", "dont", "vers", "chez", "sous", "page", "chapitre", "partie",
+        "peut", "peuvent", "doit", "fait", "faut", "ainsi", "alors", "depuis", "pendant", "contre",
+        "parce", "quel", "quelle", "quels", "quelles", "notre", "votre", "leurs", "elles", "ils",
+        "etant", "ayant", "sera", "serait", "seront", "aurait", "aura", "etre", "voici", "voila",
+        "the", "and", "for", "that", "with", "this", "from", "have", "were", "their", "about",
+    }
+    word_counts: dict[str, int] = {}
+    word_display: dict[str, str] = {}
+    word_example: dict[str, tuple[int, str]] = {}
+    proper_counts: dict[str, int] = {}
+    proper_example: dict[str, tuple[int, str]] = {}
+
+    for s in segments:
+        txt = s["text"]
+        pg = s["page"]
+        # Key concepts (length >= 5)
+        for w in re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]{5,}", txt):
+            norm = unicodedata.normalize("NFKD", w.lower()).encode("ascii", "ignore").decode("ascii")
+            if len(norm) < 5 or norm in fr_stop:
+                continue
+            word_counts[norm] = word_counts.get(norm, 0) + 1
+            if norm not in word_display:
+                word_display[norm] = w.lower()
+            if norm not in word_example and len(txt) >= 45:
+                word_example[norm] = (pg, txt[:220])
+        # Mid-sentence capitalized proper names (characters / historical figures / places)
+        for m in re.finditer(r"(?<=[a-zà-öø-ÿ,;:]\s)([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,18})\b", txt):
+            name = m.group(1)
+            nn = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode("ascii")
+            if nn in fr_stop or len(nn) < 3:
+                continue
+            proper_counts[name] = proper_counts.get(name, 0) + 1
+            if name not in proper_example:
+                proper_example[name] = (pg, txt[:200])
+
+    top_concepts = sorted(word_counts.items(), key=lambda kv: kv[1], reverse=True)[:6]
+    auto_themes = []
+    for norm, cnt in top_concepts:
+        disp = word_display.get(norm, norm).capitalize()
+        pg, ex = word_example.get(norm, (1, ""))
+        auto_themes.append({
+            "category": f"NOTION CLÉ · {cnt}×",
+            "title": disp,
+            "meaning": f"Terme récurrent ({cnt} occurrences) dans « {title} ». Passage repère (page {pg}) : « {ex} »",
+            "exam_use": f"Appuie-toi sur la notion de « {disp} » (p. {pg}) pour structurer un argument précis dans ta copie.",
+        })
+
+    top_figures = [kv for kv in sorted(proper_counts.items(), key=lambda kv: kv[1], reverse=True) if kv[1] >= 2][:6]
+    auto_characters = []
+    for name, cnt in top_figures:
+        pg, ex = proper_example.get(name, (1, ""))
+        auto_characters.append({
+            "name": name,
+            "role": f"Figure repérée · {cnt} mentions (dès p. {pg})",
+            "summary": f"Nom propre cité {cnt} fois dans « {title} ». Observe son rôle dès la page {pg} et son évolution au fil du texte.",
+            "evolution": f"Utilise la recherche dans « Livre en direct » sur « {name} » pour retrouver toutes ses apparitions.",
+            "quote": ex[:150] + ("…" if len(ex) > 150 else ""),
+        })
+
+    # Key expressive sentences for exam quotes
+    quote_candidates = []
+    for s in segments:
+        t = s["text"].strip()
+        if 45 <= len(t) <= 210:
+            score = 0
+            if "«" in t or '"' in t:
+                score += 4
+            if "!" in t or "?" in t:
+                score += 2
+            norm_t = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode("ascii")
+            for norm, _ in top_concepts[:4]:
+                if norm in norm_t:
+                    score += 2
+            quote_candidates.append((score, s["page"], t))
+    quote_candidates.sort(key=lambda x: x[0], reverse=True)
+    auto_quotes = []
+    used_q_pages = set()
+    for _, pg, qt in quote_candidates:
+        if pg in used_q_pages and len(quote_candidates) > 8:
+            continue
+        used_q_pages.add(pg)
+        auto_quotes.append({
+            "speaker": f"Page {pg}",
+            "theme": title[:32],
+            "quote": qt,
+            "analysis": f"Passage clé repéré page {pg} de « {title} » : utile pour illustrer ton argumentation par une citation exacte.",
+        })
+        if len(auto_quotes) >= 6:
+            break
+
+    top_labels = [word_display[k].capitalize() for k, _ in top_concepts[:3]]
+    theme_phrase = ", ".join(top_labels) if top_labels else "les thèmes majeurs du texte"
+    auto_plans = [
+        {
+            "subject": f"Quels sont les enjeux essentiels développés dans « {title} » ?",
+            "problematique": f"Comment « {title} » articule-t-il {theme_phrase} pour construire sa progression et convaincre le lecteur ?",
+            "parts": [
+                {"title": "I. Mise en place et contexte initial", "details": f"Présenter le cadre dès la page 1 et identifier les notions fondatrices ({theme_phrase})."},
+                {"title": "II. Développement et tensions majeures", "details": f"Analyser les passages centraux (pages {max(1, num_pages // 3)} à {max(1, (2 * num_pages) // 3)}) en citant des extraits précis du texte."},
+                {"title": "III. Portée et bilan d'ensemble", "details": "Synthétiser l'évolution jusqu'aux dernières pages et ouvrir sur la portée générale du document."},
+            ],
+        },
+        {
+            "subject": f"Comment analyser efficacement un extrait de « {title} » le jour de l'examen ?",
+            "problematique": "Quelle méthode suivre pour relier l'extrait étudié aux grands axes de l'œuvre ou du cours ?",
+            "parts": [
+                {"title": "I. Situer précisément le passage", "details": "Indiquer la page, ce qui précède et le rôle du passage dans la progression globale."},
+                {"title": "II. Relever 2 à 3 mots-clés et citations", "details": f"S'appuyer sur les champs lexicaux dominants ({theme_phrase}) et commenter les formulations marquantes."},
+                {"title": "III. Conclure avec une synthèse claire", "details": "Répondre directement à la question posée et montrer ce que l'extrait apporte à l'ensemble."},
+            ],
+        },
+    ]
+
+    # Auto-generated comprehension quiz grounded 100% in real PDF text!
+    auto_quiz = []
+    if len(top_concepts) >= 3:
+        c0 = word_display[top_concepts[0][0]].capitalize()
+        c0_cnt = top_concepts[0][1]
+        auto_quiz.append({
+            "question": f"Quelle notion clé revient le plus souvent dans « {title} » ?",
+            "options": [
+                f"« {c0} » ({c0_cnt} occurrences)",
+                "La mécanique quantique appliquée",
+                "L'astronomie antique",
+                "La gastronomie médiévale",
+            ],
+            "answer": 0,
+            "explanation": f"« {c0} » apparaît {c0_cnt} fois dans ton document : c'est un axe central à maîtriser pour l'examen !",
+        })
+    if len(segments) >= 4:
+        # Ask where key passages occur (Beginning / Middle / End) using real excerpts
+        milestones = [
+            (0, "Au tout début du document", 0),
+            (len(segments) // 2, "Vers le milieu du document", 1),
+            (len(segments) - 1, "Vers la fin du document", 2),
+        ]
+        for s_idx, ans_label, ans_i in milestones:
+            s_obj = segments[s_idx]
+            excerpt = s_obj["text"][:105] + ("…" if len(s_obj["text"]) > 105 else "")
+            auto_quiz.append({
+                "question": f"À quel moment de « {title} » trouve-t-on ce passage : « {excerpt} » ?",
+                "options": [
+                    "Au tout début du document",
+                    "Vers le milieu du document",
+                    "Vers la fin du document",
+                    "Ce passage n'est pas dans le document",
+                ],
+                "answer": ans_i,
+                "explanation": f"Ce passage figure bien page {s_obj['page']} ({ans_label.lower()}).",
+            })
+    if len(top_figures) >= 1:
+        f0_name, f0_cnt = top_figures[0]
+        f0_pg, _ = proper_example.get(f0_name, (1, ""))
+        auto_quiz.append({
+            "question": f"Quelle figure / nom propre joue un rôle récurrent dans « {title} » (dès la page {f0_pg}) ?",
+            "options": [
+                "Alexandre le Grand",
+                f0_name,
+                "Napoléon III",
+                "Cléopâtre",
+            ],
+            "answer": 1,
+            "explanation": f"« {f0_name} » est mentionné {f0_cnt} fois dans ton PDF, dès la page {f0_pg}.",
+        })
+
     return {
         "id": book_id,
         "title": title,
-        "author": "Document importé",
+        "author": "Mon PDF privé",
         "pdf_file": pdf_filename,
         "has_pdf": True,
         "is_spread_pdf": False,
@@ -905,28 +1076,35 @@ def _build_book_data_from_pages(
         "reference_corpus": all_text_blocks,
         "study": {
             "overview": {
-                "pitch": f"Résumé express généré automatiquement à partir des {num_pages} pages de « {title} ». Tu peux écouter le texte intégral ou me poser des questions précises dans l'onglet Parler à Hana !",
+                "pitch": f"Pack de révision complet généré automatiquement à partir des {num_pages} pages de « {title} » : résumé clé, notions dominantes ({theme_phrase}), citations exactes, plans et quiz !",
+                "intro_speech": f"Voici la fiche express de {title}, un document de {num_pages} pages autour de {theme_phrase}.",
                 "facts": [
                     f"Document : {title}",
-                    f"Longueur : {num_pages} pages ({len(segments)} passages synchronisés)",
-                    "Astuce : clique sur n'importe quel paragraphe dans « Livre en direct » pour que Hana le lise avec sous-titres.",
+                    f"Volume : {num_pages} pages · {len(segments)} passages synchronisés",
+                    f"Notions dominantes repérées : {theme_phrase}",
                 ],
                 "bullets": sample_bullets or ["Document importé avec succès."],
-                "exam_tip": "Pose-moi des questions ciblées dans « Parler à Hana » : je retrouve instantanément les passages exacts dans tout le document !",
+                "exam_tip": f"Pour cartonner sur « {title} », appuie-toi sur les notions clés ({theme_phrase}) et utilise les flashcards + le quiz juste au-dessus !",
             },
             "audio_summary_script": [
                 {"title": f"Aperçu · {title}", "text": f"Voici les points essentiels que j'ai repérés dans {title}, qui compte {num_pages} pages."},
                 *[{"title": f"Passage clé {i+1}", "text": b} for i, b in enumerate(sample_bullets[:5])],
             ],
             "phases": [
-                {"title": c["title"], "pages": f"Page {c['page']}", "jump_index": c["start_index"], "summary": segments[c["start_index"]]["text"][:260]}
+                {
+                    "title": c["title"],
+                    "pages": f"Page {c['page']}",
+                    "jump_index": c["start_index"],
+                    "summary": segments[c["start_index"]]["text"][:260],
+                    "exam_point": f"Repère clé page {c['page']} pour situer la progression du document.",
+                }
                 for c in chapters[:6]
             ],
-            "characters": [],
-            "symbols_and_themes": [],
-            "quotes": [],
-            "essay_plans": [],
-            "quiz": [],
+            "characters": auto_characters,
+            "symbols_and_themes": auto_themes,
+            "quotes": auto_quotes,
+            "essay_plans": auto_plans,
+            "quiz": auto_quiz,
         },
         "chat_suggestions": [
             f"Résume-moi « {title} » simplement",

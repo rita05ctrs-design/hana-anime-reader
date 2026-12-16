@@ -590,25 +590,119 @@ export class NeuralTTSPlayer {
   }
 }
 
-// Cozy Anime Lo-Fi Study Music (HTML5 <audio> MP3 loop — works 100% on iPhone even in Silent Mode!)
+// Multi-Track Studio Anime Study Music Library (4 real multi-sampled studio loops — works 100% on iPhone!)
+export const MUSIC_TRACKS = [
+  {
+    id: 'sakura',
+    icon: '🌸',
+    name: 'Bibliothèque Sakura',
+    subtitle: 'Piano & Rhodes Lo-Fi · Doux',
+    bpm: 75,
+    url: '/audio/lofi-anime.mp3?v=2',
+  },
+  {
+    id: 'tokyo',
+    icon: '🌙',
+    name: 'Minuit à Tokyo',
+    subtitle: 'Jazz Chillhop & Guitare · Nocturne',
+    bpm: 78,
+    url: '/audio/lofi-tokyo-night.mp3?v=1',
+  },
+  {
+    id: 'ghibli',
+    icon: '🎹',
+    name: 'Rêverie Ghibli',
+    subtitle: 'Piano Solo & Cordes · Concentration',
+    bpm: 72,
+    url: '/audio/lofi-ghibli-piano.mp3?v=1',
+  },
+  {
+    id: 'rainy',
+    icon: '🌧️',
+    name: 'Café Pluvieux',
+    subtitle: 'Boîte à musique, Harpe & Pluie douce',
+    bpm: 74,
+    url: '/audio/lofi-rainy-cafe.mp3?v=1',
+  },
+];
+
 export class AmbientStudyAudio {
   constructor() {
-    this.audio = new Audio('/audio/lofi-anime.mp3?v=2');
+    let savedTrackId = 'sakura';
+    let savedVol = 0.52;
+    try {
+      const tid = localStorage.getItem('hana_music_track_v1');
+      if (tid && MUSIC_TRACKS.some((t) => t.id === tid)) savedTrackId = tid;
+      const v = parseFloat(localStorage.getItem('hana_music_vol_v1'));
+      if (Number.isFinite(v) && v >= 0.08 && v <= 0.95) savedVol = v;
+    } catch {}
+
+    this.trackId = savedTrackId;
+    const initTrack = this.getCurrentTrack();
+    this.audio = new Audio(initTrack.url);
     this.audio.loop = true;
-    this.audio.preload = 'auto';
+    this.audio.preload = 'metadata';
     this.audio.playsInline = true;
     this.audio.setAttribute('playsinline', '');
     this.audio.setAttribute('webkit-playsinline', '');
     this.audio.crossOrigin = 'anonymous';
     this.enabled = false;
     this.ducked = false;
-    this.baseVolume = 0.52;
-    this.duckVolume = 0.18;
+    this.baseVolume = savedVol;
     this._fadeRaf = null;
   }
 
+  getCurrentTrack() {
+    return MUSIC_TRACKS.find((t) => t.id === this.trackId) || MUSIC_TRACKS[0];
+  }
+
   _targetVolume() {
-    return this.ducked ? this.duckVolume : this.baseVolume;
+    return this.ducked ? Math.max(0.05, this.baseVolume * 0.34) : this.baseVolume;
+  }
+
+  setVolume(vol) {
+    const clamped = Math.max(0.08, Math.min(0.95, Number(vol) || 0.52));
+    this.baseVolume = clamped;
+    try { localStorage.setItem('hana_music_vol_v1', clamped.toFixed(2)); } catch {}
+    if (this.enabled) {
+      this._fadeTo(this._targetVolume(), 120);
+    }
+  }
+
+  selectTrack(trackId, autoPlay = true, onStateChange = null) {
+    const next = MUSIC_TRACKS.find((t) => t.id === trackId);
+    if (!next) return;
+    const isSame = next.id === this.trackId;
+    this.trackId = next.id;
+    try { localStorage.setItem('hana_music_track_v1', next.id); } catch {}
+
+    if (isSame) {
+      if (autoPlay && !this.enabled) {
+        this.start(onStateChange);
+      } else if (onStateChange) {
+        onStateChange(this.enabled);
+      }
+      return;
+    }
+
+    if (this._fadeRaf) {
+      cancelAnimationFrame(this._fadeRaf);
+      this._fadeRaf = null;
+    }
+
+    // Swap src immediately inside user tap gesture so iOS Safari keeps audio unlocked!
+    try {
+      this.audio.pause();
+      this.audio.src = next.url;
+      this.audio.currentTime = 0;
+      this.audio.load();
+    } catch {}
+
+    if (autoPlay || this.enabled) {
+      this.start(onStateChange);
+    } else if (onStateChange) {
+      onStateChange(false);
+    }
   }
 
   _fadeTo(target, durationMs = 450, onDone = null) {
@@ -653,11 +747,11 @@ export class AmbientStudyAudio {
   start(onStateChange = null) {
     this.enabled = true;
     try {
-      this.audio.volume = 0.08;
+      this.audio.volume = 0.06;
     } catch {}
     // Call .play() synchronously inside tap event so iOS Safari unlocks playback immediately!
     const playPromise = this.audio.play();
-    this._fadeTo(this._targetVolume(), 700);
+    this._fadeTo(this._targetVolume(), 650);
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
@@ -675,7 +769,7 @@ export class AmbientStudyAudio {
 
   stop() {
     this.enabled = false;
-    this._fadeTo(0.001, 260, () => {
+    this._fadeTo(0.001, 240, () => {
       if (!this.enabled) {
         try { this.audio.pause(); } catch {}
       }

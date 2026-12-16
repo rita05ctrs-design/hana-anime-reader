@@ -1,5 +1,5 @@
 import { AnimeVRMStage } from './vrm-stage.js?v=8';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio } from './tts-player.js?v=10';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio, MUSIC_TRACKS } from './tts-player.js?v=12';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
@@ -145,6 +145,40 @@ function saveBookPos(bookId, idx) {
   } catch {}
 }
 
+function loadBookMastery(bookId) {
+  if (!bookId) return { masteredCards: [], bestQuizPct: null };
+  try {
+    const raw = localStorage.getItem(`hana_mastery_${bookId}`);
+    if (!raw) return { masteredCards: [], bestQuizPct: null };
+    const parsed = JSON.parse(raw);
+    return {
+      masteredCards: Array.isArray(parsed.masteredCards) ? parsed.masteredCards : [],
+      bestQuizPct: typeof parsed.bestQuizPct === 'number' ? parsed.bestQuizPct : null,
+    };
+  } catch {
+    return { masteredCards: [], bestQuizPct: null };
+  }
+}
+
+function saveBookMastery(bookId, data) {
+  if (!bookId) return;
+  try {
+    localStorage.setItem(`hana_mastery_${bookId}`, JSON.stringify(data));
+  } catch {}
+}
+
+function createFreshQuizState(retryPool = null) {
+  return {
+    index: 0,
+    score: 0,
+    streak: 0,
+    maxStreak: 0,
+    wrongIndices: [],
+    retryPool,
+    answered: false,
+  };
+}
+
 const state = {
   books: [],
   book: null,
@@ -155,7 +189,10 @@ const state = {
   subtitlesVisible: true,
   subSize: 'md', // 'sm' | 'md' | 'lg'
   studySection: 'overview',
-  quizState: { index: 0, score: 0, answered: false },
+  symbolFilter: 'all',
+  flashcardIndex: 0,
+  flashcardFlipped: false,
+  quizState: createFreshQuizState(),
   summaryQueue: [],
   isPlayingSummary: false,
   charName: 'Hana',
@@ -167,6 +204,7 @@ const state = {
   fx: loadJsonPref('hana_fx_v1', DEFAULT_FX),
   signature: loadJsonPref('hana_sig_v1', DEFAULT_SIG),
   fxOpen: false,
+  musicOpen: false,
   mobileStageSize: 'default', // 'default' | 'big' | 'mini'
   lanUrl: '',
   chatHistory: [],
@@ -517,7 +555,10 @@ async function openBook(bookId) {
   const savedIdx = Math.min(maxIdx, getSavedBookPos(state.book.id));
   state.currentIndex = savedIdx;
   state.lastPdfKey = '';
-  state.quizState = { index: 0, score: 0, answered: false };
+  state.symbolFilter = 'all';
+  state.flashcardIndex = 0;
+  state.flashcardFlipped = false;
+  state.quizState = createFreshQuizState();
 
   try {
     localStorage.setItem('hana_last_book_id', state.book.id);
@@ -943,7 +984,100 @@ function playNextSummaryItem() {
   }
 }
 
-// ===== Study & Exam Studio Renderer =====
+// ===== Study & Exam Mastery Studio (Flagship Edition) =====
+async function copyTextToClipboard(text, successMsg = 'Copié dans le presse-papiers ! 📋') {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+  } catch {
+    showToast('Copie non disponible sur ce navigateur.');
+  }
+}
+
+function buildExamCheatSheetText(book) {
+  const s = book?.study || {};
+  const ov = s.overview || {};
+  const lines = [
+    `═══ FICHE EXAMEN : ${book?.title || 'Document'} ═══`,
+    '',
+    '▶ EN BREF :',
+    ov.pitch || '',
+    '',
+    '▶ REPÈRES CLÉS :',
+    ...(ov.facts || []).map((f) => `• ${f}`),
+    '',
+    '▶ DÉROULEMENT ESSENTIEL :',
+    ...(ov.bullets || []).map((b, i) => `${i + 1}. ${b}`),
+  ];
+  if (ov.exam_tip) {
+    lines.push('', '▶ THÈSE / ASTUCE 20/20 :', ov.exam_tip);
+  }
+  if ((s.quotes || []).length) {
+    lines.push('', '▶ CITATIONS CLÉS :');
+    s.quotes.slice(0, 5).forEach((q) => {
+      lines.push(`• « ${q.quote} » (${q.speaker}) — ${q.analysis}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+function buildFlashcardsForBook(book) {
+  const study = book?.study;
+  if (!study) return [];
+  const cards = [];
+
+  (study.characters || []).forEach((c, i) => {
+    cards.push({
+      id: `char_${i}`,
+      tag: `🎭 PERSONNAGE · ${c.role || 'Figure'}`,
+      front: `Qui est ${c.name} et quel est son rôle clé ?`,
+      back: `${c.summary}${c.evolution ? `\n\n📈 Évolution : ${c.evolution}` : ''}${c.quote ? `\n\n💬 « ${c.quote} »` : ''}`,
+      speak: `${c.name}. ${c.summary} ${c.evolution || ''}`,
+    });
+  });
+
+  (study.symbols_and_themes || []).forEach((s, i) => {
+    cards.push({
+      id: `sym_${i}`,
+      tag: `🔑 ${s.category || 'THÈME'}`,
+      front: `Que symbolise ou signifie « ${s.title} » ?`,
+      back: `${s.meaning}${s.exam_use ? `\n\n✍️ En copie : ${s.exam_use}` : ''}`,
+      speak: `${s.title}. ${s.meaning} ${s.exam_use || ''}`,
+    });
+  });
+
+  (study.quotes || []).slice(0, 6).forEach((q, i) => {
+    cards.push({
+      id: `quo_${i}`,
+      tag: `💬 CITATION · ${q.theme || 'Analyse'}`,
+      front: `« ${q.quote} »\n\nQui parle et comment l’analyser à l’examen ?`,
+      back: `🗣️ ${q.speaker}\n\n🎯 Analyse : ${q.analysis}`,
+      speak: `${q.speaker} dit : ${q.quote}. Analyse : ${q.analysis}`,
+    });
+  });
+
+  if (!cards.length && (study.overview?.bullets || []).length) {
+    study.overview.bullets.forEach((b, i) => {
+      cards.push({
+        id: `bul_${i}`,
+        tag: `⚡ POINT CLÉ ${i + 1}`,
+        front: `Quel est le point essentiel n°${i + 1} de « ${book.title} » ?`,
+        back: b,
+        speak: b,
+      });
+    });
+  }
+  return cards;
+}
+
+function selectStudySubSection(section) {
+  state.studySection = section;
+  document.querySelectorAll('.subpill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.section === section);
+  });
+  renderStudySection();
+}
+
 function renderStudySection() {
   const container = $('study-content');
   const study = state.book?.study;
@@ -953,157 +1087,274 @@ function renderStudySection() {
   }
 
   const sec = state.studySection;
+  const bookId = state.book.id;
+  const mastery = loadBookMastery(bookId);
+  const allCards = buildFlashcardsForBook(state.book);
+  const masteredCount = allCards.filter((c) => mastery.masteredCards.includes(c.id)).length;
+  const cardsPct = allCards.length ? Math.round((masteredCount / allCards.length) * 100) : 0;
 
   if (sec === 'overview') {
     const ov = study.overview || {};
+    const bestQuizStr = mastery.bestQuizPct !== null ? `${mastery.bestQuizPct}%` : '—';
     container.innerHTML = `
       <div class="study-hero">
-        <div>
-          <h2>⚡ L’essentiel pour réussir ton examen</h2>
+        <div class="study-hero-copy">
+          <span class="hero-kicker">✨ STUDIO RÉVISION PREMIUM · ${escapeHtml(state.book.title)}</span>
+          <h2>L’essentiel pour viser 20/20</h2>
           <p>${escapeHtml(ov.pitch || '')}</p>
         </div>
-        <button class="btn-pill primary" id="btn-hero-summary">🔊 Écouter tout le résumé avec ${escapeHtml(state.charName)}</button>
+        <div class="study-hero-actions">
+          <button class="btn-pill primary" id="btn-hero-summary">🔊 Écouter tout le résumé</button>
+          <button class="btn-pill" id="btn-hero-flashcards">🃏 Flashcards (${masteredCount}/${allCards.length})</button>
+          <button class="btn-pill" id="btn-hero-quiz">🏆 Lancer le Quiz</button>
+          <button class="btn-pill" id="btn-hero-copy">📋 Copier la fiche</button>
+        </div>
       </div>
+
+      <div class="exam-kpi-strip">
+        <div class="exam-kpi">
+          <span class="kpi-val">${state.book.num_pages || 1}</span>
+          <span class="kpi-lbl">Pages</span>
+        </div>
+        <div class="exam-kpi">
+          <span class="kpi-val">${(study.quotes || []).length}</span>
+          <span class="kpi-lbl">Citations clés</span>
+        </div>
+        <div class="exam-kpi">
+          <span class="kpi-val">${cardsPct}%</span>
+          <span class="kpi-lbl">Flashcards</span>
+        </div>
+        <div class="exam-kpi">
+          <span class="kpi-val">${bestQuizStr}</span>
+          <span class="kpi-lbl">Record Quiz</span>
+        </div>
+      </div>
+
       <div class="study-stack">
         <div class="study-card">
           <div class="study-card-head">
             <div>
               <span class="study-tag">FICHE IDENTITÉ</span>
-              <h3>À citer dans ton introduction</h3>
+              <h3>À placer dès ton introduction</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml(ov.intro_speech || ov.pitch || '')}">🔊 Écouter</button>
           </div>
-          <ul>
+          <ul class="luxury-list">
             ${(ov.facts || []).map((f) => `<li>${escapeHtml(f)}</li>`).join('')}
           </ul>
         </div>
+
         <div class="study-card">
           <div class="study-card-head">
             <div>
-              <span class="study-tag">HISTOIRE ULTRA-SIMPLE</span>
-              <h3>Le déroulement en 6 points clés</h3>
+              <span class="study-tag">SYNTHÈSE ULTRA-CLAIRE</span>
+              <h3>Les ${(ov.bullets || []).length} points clés à retenir</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml((ov.bullets || []).join(' '))}">🔊 Écouter</button>
           </div>
-          <ul>
-            ${(ov.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
-          </ul>
+          <ol class="numbered-timeline">
+            ${(ov.bullets || []).map((b, i) => `
+              <li>
+                <span class="tl-num">${i + 1}</span>
+                <span>${escapeHtml(b)}</span>
+              </li>
+            `).join('')}
+          </ol>
         </div>
+
         ${ov.exam_tip ? `
-        <div class="study-card" style="border-left:4px solid var(--sage);">
+        <div class="study-card study-thesis-card">
           <div class="study-card-head">
             <div>
-              <span class="study-tag" style="background:var(--sage-soft);color:var(--sage);">ASTUCE EXAMEN 20/20</span>
-              <h3>La thèse centrale à retenir</h3>
+              <span class="study-tag" style="background:var(--sage-soft);color:var(--sage);">🎯 ASTUCE EXAMEN 20/20</span>
+              <h3>La thèse centrale qui fait la différence</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml(ov.exam_tip)}">🔊 Écouter</button>
           </div>
-          <p style="font-weight:600;color:var(--ink);">${escapeHtml(ov.exam_tip)}</p>
+          <p class="thesis-text">${escapeHtml(ov.exam_tip)}</p>
         </div>` : ''}
       </div>
     `;
     $('btn-hero-summary')?.addEventListener('click', startFullAudioSummary);
+    $('btn-hero-flashcards')?.addEventListener('click', () => selectStudySubSection('flashcards'));
+    $('btn-hero-quiz')?.addEventListener('click', () => selectStudySubSection('quiz'));
+    $('btn-hero-copy')?.addEventListener('click', () => {
+      copyTextToClipboard(buildExamCheatSheetText(state.book), 'Fiche complète copiée ! Colle-la dans tes notes 📋✨');
+    });
+  } else if (sec === 'flashcards') {
+    renderFlashcards(container, allCards, mastery);
   } else if (sec === 'phases') {
     const phases = study.phases || [];
-    container.innerHTML = `
-      <div class="study-stack">
-        ${phases.map((p, i) => `
-          <div class="study-card">
-            <div class="study-card-head">
-              <div>
-                <span class="study-tag">PHASE ${i + 1} · ${escapeHtml(p.pages || '')}</span>
-                <h3>${escapeHtml(p.title)}</h3>
+    if (!phases.length) {
+      container.innerHTML = '<div class="study-card"><p>Aucune phase détaillée détectée pour ce document. Demande à Hana un découpage dans <strong>Parler à Hana</strong> !</p></div>';
+    } else {
+      container.innerHTML = `
+        <div class="phases-timeline">
+          ${phases.map((p, i) => `
+            <div class="study-card phase-card">
+              <div class="phase-step-badge">${i + 1}</div>
+              <div class="study-card-head">
+                <div>
+                  <span class="study-tag">PHASE ${i + 1} · ${escapeHtml(p.pages || '')}</span>
+                  <h3>${escapeHtml(p.title)}</h3>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${typeof p.jump_index === 'number' ? `<button class="speak-card-btn secondary" data-jump-idx="${p.jump_index}">📖 Voir</button>` : ''}
+                  <button class="speak-card-btn" data-speak="${escapeHtml(p.title + '. ' + p.summary + ' ' + (p.exam_point || ''))}">🔊 Écouter</button>
+                </div>
               </div>
-              <div style="display:flex;gap:6px;">
-                ${typeof p.jump_index === 'number' ? `<button class="speak-card-btn" style="background:var(--surface-soft);color:var(--ink);" data-jump-idx="${p.jump_index}">📖 Voir</button>` : ''}
-                <button class="speak-card-btn" data-speak="${escapeHtml(p.title + '. ' + p.summary + ' ' + (p.exam_point || ''))}">🔊 Écouter</button>
-              </div>
+              <p>${escapeHtml(p.summary)}</p>
+              ${p.exam_point ? `<div class="exam-callout">🎯 <strong>Pour l’examen :</strong> ${escapeHtml(p.exam_point)}</div>` : ''}
             </div>
-            <p>${escapeHtml(p.summary)}</p>
-            ${p.exam_point ? `<p style="font-size:12.5px;color:var(--accent);font-weight:600;">🎯 Pour l’examen : ${escapeHtml(p.exam_point)}</p>` : ''}
-          </div>
-        `).join('')}
-      </div>
-    `;
+          `).join('')}
+        </div>
+      `;
+    }
   } else if (sec === 'characters') {
     const chars = study.characters || [];
-    container.innerHTML = `
-      <div class="study-grid">
-        ${chars.map((c) => `
-          <div class="study-card">
-            <div class="study-card-head">
-              <div>
-                <span class="study-tag">${escapeHtml(c.role)}</span>
-                <h3>${escapeHtml(c.name)}</h3>
+    if (!chars.length) {
+      container.innerHTML = `
+        <div class="study-card" style="text-align:center;padding:28px;">
+          <div style="font-size:32px;margin-bottom:6px;">🎭</div>
+          <h3 style="margin-bottom:6px;">Aucune figure principale isolée</h3>
+          <p>Ce document semble être un cours ou un texte théorique sans personnages récurrents. Consulte <strong>🔑 Thèmes &amp; Symboles</strong> ou demande à Hana dans <strong>💬 Parler</strong> !</p>
+        </div>
+      `;
+    } else {
+      container.innerHTML = `
+        <div class="study-grid">
+          ${chars.map((c) => {
+            const initials = (c.name || '?').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+            return `
+            <div class="study-card char-card">
+              <div class="study-card-head">
+                <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+                  <div class="char-monogram">${escapeHtml(initials)}</div>
+                  <div style="min-width:0;">
+                    <span class="study-tag">${escapeHtml(c.role)}</span>
+                    <h3>${escapeHtml(c.name)}</h3>
+                  </div>
+                </div>
+                <button class="speak-card-btn" data-speak="${escapeHtml(c.name + ', ' + c.role + '. ' + c.summary + ' ' + (c.evolution || ''))}">🔊</button>
               </div>
-              <button class="speak-card-btn" data-speak="${escapeHtml(c.name + ', ' + c.role + '. ' + c.summary + ' ' + (c.evolution || ''))}">🔊 Écouter</button>
+              <p>${escapeHtml(c.summary)}</p>
+              ${c.evolution ? `<div class="exam-callout soft">📈 <strong>Évolution :</strong> ${escapeHtml(c.evolution)}</div>` : ''}
+              ${c.quote ? `<div class="quote-box">« ${escapeHtml(c.quote)} »</div>` : ''}
             </div>
-            <p>${escapeHtml(c.summary)}</p>
-            ${c.evolution ? `<p><strong>Évolution :</strong> ${escapeHtml(c.evolution)}</p>` : ''}
-            ${c.quote ? `<div class="quote-box">« ${escapeHtml(c.quote)} »</div>` : ''}
-          </div>
-        `).join('')}
-      </div>
-    `;
+          `;
+          }).join('')}
+        </div>
+      `;
+    }
   } else if (sec === 'symbols') {
     const items = study.symbols_and_themes || [];
-    container.innerHTML = `
-      <div class="study-grid">
-        ${items.map((s) => `
-          <div class="study-card">
-            <div class="study-card-head">
-              <div>
-                <span class="study-tag">${escapeHtml(s.category || 'SYMBOLE')}</span>
-                <h3>${escapeHtml(s.title)}</h3>
-              </div>
-              <button class="speak-card-btn" data-speak="${escapeHtml(s.title + '. ' + s.meaning + ' ' + (s.exam_use || ''))}">🔊 Écouter</button>
-            </div>
-            <p>${escapeHtml(s.meaning)}</p>
-            ${s.exam_use ? `<p style="font-size:12.5px;color:var(--sage);font-weight:600;">✍️ En copie : ${escapeHtml(s.exam_use)}</p>` : ''}
+    if (!items.length) {
+      container.innerHTML = '<div class="study-card"><p>Aucun thème isolé pour le moment. Pose une question à Hana dans <strong>💬 Parler</strong> !</p></div>';
+    } else {
+      const cats = Array.from(new Set(items.map((s) => (s.category || 'THÈME').split('·')[0].trim())));
+      const activeCat = state.symbolFilter === 'all' || cats.includes(state.symbolFilter) ? state.symbolFilter : 'all';
+      const filtered = activeCat === 'all'
+        ? items
+        : items.filter((s) => (s.category || 'THÈME').split('·')[0].trim() === activeCat);
+      container.innerHTML = `
+        ${cats.length > 1 ? `
+          <div class="filter-chip-row">
+            <button type="button" class="filter-chip ${activeCat === 'all' ? 'active' : ''}" data-sym-cat="all">✨ Tous (${items.length})</button>
+            ${cats.map((cat) => `<button type="button" class="filter-chip ${activeCat === cat ? 'active' : ''}" data-sym-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`).join('')}
           </div>
-        `).join('')}
-      </div>
-    `;
+        ` : ''}
+        <div class="study-grid">
+          ${filtered.map((s) => `
+            <div class="study-card">
+              <div class="study-card-head">
+                <div>
+                  <span class="study-tag">${escapeHtml(s.category || 'SYMBOLE')}</span>
+                  <h3>${escapeHtml(s.title)}</h3>
+                </div>
+                <button class="speak-card-btn" data-speak="${escapeHtml(s.title + '. ' + s.meaning + ' ' + (s.exam_use || ''))}">🔊 Écouter</button>
+              </div>
+              <p>${escapeHtml(s.meaning)}</p>
+              ${s.exam_use ? `<div class="exam-callout sage">✍️ <strong>En copie :</strong> ${escapeHtml(s.exam_use)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+      container.querySelectorAll('[data-sym-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.symbolFilter = btn.dataset.symCat;
+          renderStudySection();
+        });
+      });
+    }
   } else if (sec === 'quotes') {
     const quotes = study.quotes || [];
-    container.innerHTML = `
-      <div class="study-stack">
-        ${quotes.map((q) => `
-          <div class="study-card">
-            <div class="study-card-head">
-              <div>
-                <span class="study-tag">${escapeHtml(q.speaker)} · ${escapeHtml(q.theme)}</span>
-                <h3>Citation prête pour la dissertation</h3>
+    if (!quotes.length) {
+      container.innerHTML = '<div class="study-card"><p>Aucune citation extraite pour ce document.</p></div>';
+    } else {
+      container.innerHTML = `
+        <div class="study-stack">
+          ${quotes.map((q, idx) => `
+            <div class="study-card">
+              <div class="study-card-head">
+                <div>
+                  <span class="study-tag">${escapeHtml(q.speaker)} · ${escapeHtml(q.theme)}</span>
+                  <h3>Citation n°${idx + 1} prête pour la copie</h3>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="speak-card-btn secondary" data-copy-quote="${escapeHtml(`« ${q.quote} » (${q.speaker})`)}">📋 Copier</button>
+                  <button class="speak-card-btn" data-speak="${escapeHtml(q.speaker + ' dit : ' + q.quote + '. Analyse : ' + q.analysis)}">🔊 Écouter</button>
+                </div>
               </div>
-              <button class="speak-card-btn" data-speak="${escapeHtml(q.speaker + ' dit : ' + q.quote + '. Analyse : ' + q.analysis)}">🔊 Écouter</button>
+              <div class="quote-box">« ${escapeHtml(q.quote)} »</div>
+              <p><strong>🎯 Comment l’analyser :</strong> ${escapeHtml(q.analysis)}</p>
             </div>
-            <div class="quote-box">« ${escapeHtml(q.quote)} »</div>
-            <p><strong>Comment l’analyser :</strong> ${escapeHtml(q.analysis)}</p>
-          </div>
-        `).join('')}
-      </div>
-    `;
+          `).join('')}
+        </div>
+      `;
+      container.querySelectorAll('[data-copy-quote]').forEach((btn) => {
+        btn.addEventListener('click', () => copyTextToClipboard(btn.dataset.copyQuote, 'Citation copiée ! 📋'));
+      });
+    }
   } else if (sec === 'essays') {
     const plans = study.essay_plans || [];
-    container.innerHTML = `
-      <div class="study-stack">
-        ${plans.map((ep) => `
-          <div class="study-card">
-            <div class="study-card-head">
-              <div>
-                <span class="study-tag">SUJET TYPE EXAMEN</span>
-                <h3>${escapeHtml(ep.subject)}</h3>
+    if (!plans.length) {
+      container.innerHTML = '<div class="study-card"><p>Aucun plan de dissertation enregistré pour ce document.</p></div>';
+    } else {
+      container.innerHTML = `
+        <div class="study-stack">
+          ${plans.map((ep, idx) => {
+            const copyTxt = `SUJET : ${ep.subject}\nPROBLÉMATIQUE : ${ep.problematique}\n\n` +
+              ep.parts.map((pt) => `${pt.title}\n  → ${pt.details}`).join('\n');
+            return `
+            <div class="study-card essay-card">
+              <div class="study-card-head">
+                <div>
+                  <span class="study-tag">SUJET EXAMEN #${idx + 1}</span>
+                  <h3>${escapeHtml(ep.subject)}</h3>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="speak-card-btn secondary" data-copy-plan="${escapeHtml(copyTxt)}">📋 Copier</button>
+                  <button class="speak-card-btn" data-speak="${escapeHtml('Sujet : ' + ep.subject + '. Problématique : ' + ep.problematique + '. ' + ep.parts.map((pt) => pt.title + ' : ' + pt.details).join(' '))}">🔊 Écouter</button>
+                </div>
               </div>
-              <button class="speak-card-btn" data-speak="${escapeHtml('Sujet : ' + ep.subject + '. Problématique : ' + ep.problematique + '. ' + ep.parts.map((pt) => pt.title + ' : ' + pt.details).join(' '))}">🔊 Écouter</button>
+              <div class="exam-callout">🧭 <strong>Problématique :</strong> ${escapeHtml(ep.problematique)}</div>
+              <div class="essay-parts">
+                ${ep.parts.map((pt) => `
+                  <div class="essay-part-row">
+                    <div class="essay-part-title">${escapeHtml(pt.title)}</div>
+                    <div class="essay-part-desc">${escapeHtml(pt.details)}</div>
+                  </div>
+                `).join('')}
+              </div>
             </div>
-            <p><strong>Problématique :</strong> ${escapeHtml(ep.problematique)}</p>
-            <ul>
-              ${ep.parts.map((pt) => `<li><strong>${escapeHtml(pt.title)} :</strong> ${escapeHtml(pt.details)}</li>`).join('')}
-            </ul>
-          </div>
-        `).join('')}
-      </div>
-    `;
+          `;
+          }).join('')}
+        </div>
+      `;
+      container.querySelectorAll('[data-copy-plan]').forEach((btn) => {
+        btn.addEventListener('click', () => copyTextToClipboard(btn.dataset.copyPlan, 'Plan complet copié ! 📋'));
+      });
+    }
   } else if (sec === 'quiz') {
     renderQuiz(container, study.quiz || []);
   }
@@ -1117,54 +1368,184 @@ function renderStudySection() {
   container.querySelectorAll('[data-jump-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.jumpIdx);
-      switchTab('reader');
+      navigateTab('reader');
       startReadingFrom(idx);
     });
   });
 }
 
-function renderQuiz(container, questions) {
-  if (!questions.length) {
+function renderFlashcards(container, cards, mastery) {
+  if (!cards.length) {
+    container.innerHTML = '<div class="study-card"><p>Aucune flashcard disponible pour ce livre.</p></div>';
+    return;
+  }
+  const idx = Math.max(0, Math.min(cards.length - 1, state.flashcardIndex));
+  state.flashcardIndex = idx;
+  const card = cards[idx];
+  const isMastered = mastery.masteredCards.includes(card.id);
+  const masteredCount = cards.filter((c) => mastery.masteredCards.includes(c.id)).length;
+  const pct = Math.round((masteredCount / cards.length) * 100);
+
+  container.innerHTML = `
+    <div class="fc-shell">
+      <div class="fc-top-bar">
+        <div class="fc-progress-info">
+          <span class="study-tag" style="margin:0;">CARTE ${idx + 1} / ${cards.length}</span>
+          <span class="fc-mastered-pill">✅ ${masteredCount} / ${cards.length} maîtrisées (${pct}%)</span>
+        </div>
+        <div class="fc-bar-track"><div class="fc-bar-fill" style="width:${pct}%"></div></div>
+      </div>
+
+      <div class="fc-scene" id="fc-scene" role="button" tabindex="0" aria-label="Retourner la flashcard">
+        <div class="fc-card ${state.flashcardFlipped ? 'flipped' : ''} ${isMastered ? 'mastered' : ''}" id="fc-card">
+          <div class="fc-face fc-front">
+            <div class="fc-face-head">
+              <span class="study-tag" style="margin:0;">${escapeHtml(card.tag)}</span>
+              ${isMastered ? '<span class="fc-check-badge">✅ Maîtrisée</span>' : '<span class="fc-hint">Touchez pour retourner ↻</span>'}
+            </div>
+            <div class="fc-front-text">${escapeHtml(card.front).replace(/\n/g, '<br>')}</div>
+            <div class="fc-tap-cue">Clique ou touche la carte pour révéler la réponse ✨</div>
+          </div>
+          <div class="fc-face fc-back">
+            <div class="fc-face-head">
+              <span class="study-tag" style="margin:0;background:var(--sage-soft);color:var(--sage);">RÉPONSE &amp; ANALYSE</span>
+              <button type="button" class="speak-card-btn" id="btn-fc-speak">🔊 Écouter</button>
+            </div>
+            <div class="fc-back-text">${escapeHtml(card.back).replace(/\n/g, '<br>')}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="fc-controls">
+        <button type="button" class="btn-pill" id="btn-fc-prev">← Précédente</button>
+        <button type="button" class="btn-pill fc-btn-review" id="btn-fc-review">🔁 À revoir</button>
+        <button type="button" class="btn-pill primary fc-btn-know" id="btn-fc-know">${isMastered ? '✅ Maîtrisée' : '✅ Je maîtrise !'}</button>
+        <button type="button" class="btn-pill" id="btn-fc-next">Suivante →</button>
+      </div>
+    </div>
+  `;
+
+  const flipCard = () => {
+    state.flashcardFlipped = !state.flashcardFlipped;
+    $('fc-card')?.classList.toggle('flipped', state.flashcardFlipped);
+  };
+  $('fc-scene')?.addEventListener('click', (e) => {
+    if (e.target.closest('#btn-fc-speak')) return;
+    flipCard();
+  });
+  $('btn-fc-speak')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    speakStandalone(card.speak, `${state.charName} · Flashcard ${idx + 1}`);
+  });
+  $('btn-fc-prev')?.addEventListener('click', () => {
+    state.flashcardIndex = (idx - 1 + cards.length) % cards.length;
+    state.flashcardFlipped = false;
+    renderStudySection();
+  });
+  $('btn-fc-next')?.addEventListener('click', () => {
+    state.flashcardIndex = (idx + 1) % cards.length;
+    state.flashcardFlipped = false;
+    renderStudySection();
+  });
+  $('btn-fc-review')?.addEventListener('click', () => {
+    const m = loadBookMastery(state.book.id);
+    m.masteredCards = m.masteredCards.filter((id) => id !== card.id);
+    saveBookMastery(state.book.id, m);
+    state.flashcardIndex = (idx + 1) % cards.length;
+    state.flashcardFlipped = false;
+    renderStudySection();
+  });
+  $('btn-fc-know')?.addEventListener('click', () => {
+    const m = loadBookMastery(state.book.id);
+    if (!m.masteredCards.includes(card.id)) m.masteredCards.push(card.id);
+    saveBookMastery(state.book.id, m);
+    showToast('Super ! Notion enregistrée comme maîtrisée ✅✨', 1800);
+    state.flashcardIndex = (idx + 1) % cards.length;
+    state.flashcardFlipped = false;
+    renderStudySection();
+  });
+}
+
+function renderQuiz(container, allQuestions) {
+  if (!allQuestions.length) {
     container.innerHTML = '<div class="study-card"><p>Quiz bientôt disponible pour ce livre.</p></div>';
     return;
   }
   const qs = state.quizState;
-  if (qs.index >= questions.length) {
-    const pct = Math.round((qs.score / questions.length) * 100);
-    const verdict = pct >= 80
-      ? 'Incroyable ! Tu maîtrises parfaitement le livre, tu es prêt pour un 18 ou 20 à l’examen !'
-      : pct >= 50
-        ? 'Bien joué ! Encore une petite révision des fiches et tu seras incollable !'
-        : 'Pas de panique ! Écoute mon résumé express et retente le quiz, tu vas tout déchirer !';
+  const activePool = Array.isArray(qs.retryPool) && qs.retryPool.length
+    ? qs.retryPool.map((origIdx) => ({ origIdx, q: allQuestions[origIdx] })).filter((x) => x.q)
+    : allQuestions.map((q, origIdx) => ({ origIdx, q }));
+
+  if (qs.index >= activePool.length) {
+    const pct = Math.round((qs.score / activePool.length) * 100);
+    if (!qs.retryPool) {
+      const m = loadBookMastery(state.book.id);
+      if (m.bestQuizPct === null || pct > m.bestQuizPct) {
+        m.bestQuizPct = pct;
+        saveBookMastery(state.book.id, m);
+      }
+    }
+    const verdict = pct >= 85
+      ? 'Incroyable ! Tu maîtrises parfaitement le sujet — niveau 18 à 20/20 garanti ! 🌸🏆'
+      : pct >= 55
+        ? 'Très bien joué ! Encore un petit tour sur tes erreurs et les flashcards, et tu seras incollable ! ✨'
+        : 'Pas de panique ! Écoute le résumé express avec Hana et revois tes erreurs juste en dessous 💪';
+    const ringDash = Math.round((pct / 100) * 264);
     container.innerHTML = `
-      <div class="study-card" style="text-align:center;padding:28px;">
-        <div style="font-size:38px;margin-bottom:8px;">🏆</div>
-        <h2 style="margin:0 0 6px;">Score : ${qs.score} / ${questions.length} (${pct}%)</h2>
+      <div class="study-card quiz-result-card">
+        <div class="quiz-ring-wrap">
+          <svg viewBox="0 0 100 100" class="quiz-ring-svg">
+            <circle cx="50" cy="50" r="42" class="quiz-ring-bg"></circle>
+            <circle cx="50" cy="50" r="42" class="quiz-ring-fg" style="stroke-dasharray:${ringDash} 264"></circle>
+          </svg>
+          <div class="quiz-ring-center">
+            <div class="quiz-ring-pct">${pct}%</div>
+            <div class="quiz-ring-sub">${qs.score}/${activePool.length}</div>
+          </div>
+        </div>
+        <h2 style="margin:0 0 6px;font-family:var(--font-display);font-size:26px;">${pct >= 80 ? '🏆 Mention Très Bien !' : '✨ Résultat du Quiz'}</h2>
+        ${qs.maxStreak >= 2 ? `<div class="quiz-streak-pill" style="margin:0 auto 10px;">🔥 Meilleure série : ${qs.maxStreak} bonnes réponses d’affilée</div>` : ''}
         <p style="max-width:460px;margin:0 auto 18px;">${escapeHtml(verdict)}</p>
-        <button class="btn-pill primary" id="btn-quiz-restart">🔄 Recommencer le quiz</button>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          ${qs.wrongIndices.length ? `<button class="btn-pill primary" id="btn-quiz-retry-wrong">🎯 Revoir mes erreurs (${qs.wrongIndices.length})</button>` : ''}
+          <button class="btn-pill ${qs.wrongIndices.length ? '' : 'primary'}" id="btn-quiz-restart">🔄 Recommencer tout le quiz</button>
+        </div>
       </div>
     `;
-    $('btn-quiz-restart').addEventListener('click', () => {
-      state.quizState = { index: 0, score: 0, answered: false };
+    $('btn-quiz-retry-wrong')?.addEventListener('click', () => {
+      state.quizState = createFreshQuizState([...qs.wrongIndices]);
+      renderStudySection();
+    });
+    $('btn-quiz-restart')?.addEventListener('click', () => {
+      state.quizState = createFreshQuizState();
       renderStudySection();
     });
     return;
   }
 
-  const q = questions[qs.index];
+  const { origIdx, q } = activePool[qs.index];
+  const progressPct = Math.round(((qs.index) / activePool.length) * 100);
   container.innerHTML = `
-    <div class="study-card">
-      <div class="study-card-head">
-        <div>
-          <span class="study-tag">QUESTION ${qs.index + 1} / ${questions.length} · SCORE : ${qs.score}</span>
-          <h3>${escapeHtml(q.question)}</h3>
+    <div class="study-card quiz-card-pro">
+      <div class="quiz-progress-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="study-tag" style="margin:0;">${qs.retryPool ? '🎯 RÉVISION ERREURS · ' : ''}QUESTION ${qs.index + 1} / ${activePool.length}</span>
+          <span class="quiz-score-chip">Score : ${qs.score}</span>
+          ${qs.streak >= 2 ? `<span class="quiz-streak-pill">🔥 Série ×${qs.streak}</span>` : ''}
         </div>
         <button class="speak-card-btn" id="btn-quiz-read">🔊 Lire</button>
       </div>
+      <div class="fc-bar-track" style="margin:10px 0 14px;"><div class="fc-bar-fill" style="width:${progressPct}%"></div></div>
+      <h3 style="font-size:16.5px;line-height:1.45;margin-bottom:6px;">${escapeHtml(q.question)}</h3>
       <div id="quiz-options">
-        ${q.options.map((opt, oi) => `<button class="quiz-option" data-oi="${oi}">${escapeHtml(opt)}</button>`).join('')}
+        ${q.options.map((opt, oi) => `
+          <button class="quiz-option" data-oi="${oi}">
+            <span class="quiz-opt-letter">${String.fromCharCode(65 + oi)}</span>
+            <span>${escapeHtml(opt)}</span>
+          </button>
+        `).join('')}
       </div>
-      <div id="quiz-feedback" style="margin-top:12px;"></div>
+      <div id="quiz-feedback" style="margin-top:14px;"></div>
     </div>
   `;
 
@@ -1178,7 +1559,14 @@ function renderQuiz(container, questions) {
       qs.answered = true;
       const chosen = Number(btn.dataset.oi);
       const ok = chosen === q.answer;
-      if (ok) qs.score++;
+      if (ok) {
+        qs.score++;
+        qs.streak++;
+        qs.maxStreak = Math.max(qs.maxStreak, qs.streak);
+      } else {
+        qs.streak = 0;
+        if (!qs.wrongIndices.includes(origIdx)) qs.wrongIndices.push(origIdx);
+      }
 
       container.querySelectorAll('.quiz-option').forEach((b, i) => {
         b.disabled = true;
@@ -1191,10 +1579,10 @@ function renderQuiz(container, questions) {
         : `Presque ! ${q.explanation}`;
 
       $('quiz-feedback').innerHTML = `
-        <div style="padding:12px 14px;border-radius:12px;background:${ok ? 'var(--sage-soft)' : 'var(--accent-soft)'};margin-bottom:12px;">
-          <strong>${ok ? '✅ Bonne réponse !' : '💡 Explication :'}</strong> ${escapeHtml(q.explanation)}
+        <div class="quiz-fb-box ${ok ? 'ok' : 'ko'}">
+          <strong>${ok ? '✅ Exact !' : '💡 Explication :'}</strong> ${escapeHtml(q.explanation)}
         </div>
-        <button class="btn-pill primary" id="btn-quiz-next">${qs.index + 1 < questions.length ? 'Question suivante →' : 'Voir mon résultat 🏆'}</button>
+        <button class="btn-pill primary" id="btn-quiz-next">${qs.index + 1 < activePool.length ? 'Question suivante →' : 'Voir mon résultat 🏆'}</button>
       `;
 
       speakStandalone(fbText, `${state.charName} · Correction`, ok ? 'happy' : 'surprised');
@@ -1595,6 +1983,7 @@ function applySignature() {
 }
 
 function setFxPopoverOpen(open, focusInput = false) {
+  if (open) setMusicPopoverOpen(false);
   if (open && window.innerWidth <= 920 && document.body.classList.contains('mob-sheet-open')) {
     document.body.classList.remove('mob-sheet-open', 'mob-sheet-expanded');
     document.querySelectorAll('.mob-nav-btn').forEach((b) => {
@@ -1617,6 +2006,26 @@ function setFxPopoverOpen(open, focusInput = false) {
       }
     }, 60);
   }
+}
+
+function setMusicPopoverOpen(open) {
+  if (open) {
+    state.fxOpen = false;
+    $('fx-popover')?.classList.add('hidden');
+    $('btn-fx-toggle')?.classList.remove('active');
+    $('btn-stage-fx')?.classList.remove('active');
+    $('mob-btn-fx')?.classList.remove('active');
+    if (window.innerWidth <= 920 && document.body.classList.contains('mob-sheet-open')) {
+      document.body.classList.remove('mob-sheet-open', 'mob-sheet-expanded');
+      document.querySelectorAll('.mob-nav-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mobTab === 'stage');
+      });
+      state.mobileActiveTab = 'stage';
+      stage.setMobileSheetPeek(false);
+    }
+  }
+  state.musicOpen = !!open;
+  $('music-popover')?.classList.toggle('hidden', !state.musicOpen);
 }
 
 // ===== Phone / iPad Wi-Fi QR Code Modal =====
@@ -1676,6 +2085,7 @@ function openMobileTab(mobTab) {
   state.mobileActiveTab = mobTab;
   document.body.classList.remove('mob-zen');
   setFxPopoverOpen(false);
+  setMusicPopoverOpen(false);
   if (mobTab === 'stage' || mobTab !== 'chat') {
     const ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) ae.blur();
@@ -1712,6 +2122,14 @@ function openMobileTab(mobTab) {
 function switchTab(tabName) {
   document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tabName}`));
+}
+
+function navigateTab(tabName) {
+  if (window.innerWidth <= 920) {
+    openMobileTab(tabName);
+  } else {
+    switchTab(tabName);
+  }
 }
 
 function setReaderView(mode) {
@@ -2098,16 +2516,24 @@ function bindUI() {
   });
 
   document.addEventListener('click', (e) => {
-    if (!state.fxOpen) return;
-    const pop = $('fx-popover');
-    if (pop && !pop.contains(e.target) && !e.target.closest('#btn-fx-toggle, #btn-stage-fx, #stage-signature, #mob-btn-fx, #mob-status-pill, #mob-stage-signature')) {
-      setFxPopoverOpen(false);
+    if (state.fxOpen) {
+      const pop = $('fx-popover');
+      if (pop && !pop.contains(e.target) && !e.target.closest('#btn-fx-toggle, #btn-stage-fx, #stage-signature, #mob-btn-fx, #mob-status-pill, #mob-stage-signature')) {
+        setFxPopoverOpen(false);
+      }
+    }
+    if (state.musicOpen) {
+      const mpop = $('music-popover');
+      if (mpop && !mpop.contains(e.target) && !e.target.closest('#btn-ambient, #mob-btn-lofi')) {
+        setMusicPopoverOpen(false);
+      }
     }
   });
 
   // Mobile Zen Pure Wallpaper Mode
   $('mob-btn-zen')?.addEventListener('click', () => {
     setFxPopoverOpen(false);
+    setMusicPopoverOpen(false);
     document.body.classList.add('mob-zen');
   });
   $('mob-btn-zen-exit')?.addEventListener('click', () => {
@@ -2138,24 +2564,95 @@ function bindUI() {
     $('btn-cinema').classList.toggle('active', state.cinemaMode);
   });
 
-  // Cozy Lo-Fi Anime Study Ambience toggle (Desktop + Mobile Rail — works on iPhone even in Silent Mode!)
-  const syncLofiUI = (isOn, err = null) => {
+  // Multi-Track Luxury Anime Music Studio (4 Studio Tracks + Volume Slider — works on iPhone even in Silent Mode!)
+  const syncMusicUI = (isOn = ambientAudio.enabled, err = null) => {
+    const cur = ambientAudio.getCurrentTrack();
     $('btn-ambient')?.classList.toggle('active', isOn);
-    if ($('btn-ambient')) $('btn-ambient').textContent = isOn ? '🎵 Lo-Fi ON' : '🎵 Lo-Fi';
+    if ($('btn-ambient')) {
+      $('btn-ambient').textContent = isOn ? `${cur.icon} ${cur.name.split(' ')[0]} ON` : '🎵 Musique';
+    }
     $('mob-btn-lofi')?.classList.toggle('active', isOn);
     $('stage-viewport')?.classList.toggle('is-lofi', isOn);
     stage.setMusicMode(isOn);
+
+    const toggleBtn = $('btn-music-play-toggle');
+    if (toggleBtn) {
+      toggleBtn.textContent = isOn ? '⏸ Pause' : '▶ Lancer';
+      toggleBtn.classList.toggle('playing', isOn);
+    }
+
+    document.querySelectorAll('.music-track-item').forEach((el) => {
+      const isSelected = el.dataset.trackId === cur.id;
+      el.classList.toggle('active', isSelected);
+      el.classList.toggle('playing', isSelected && isOn);
+    });
+
     if (err) {
-      showToast('Appuie encore une fois sur Lo-Fi pour lancer la musique 🎵', 2800);
+      showToast('Appuie sur une piste pour lancer la musique 🎵', 2800);
     }
   };
-  const toggleLofi = () => {
-    const turningOn = ambientAudio.toggle(syncLofiUI);
-    syncLofiUI(turningOn);
-    showToast(turningOn ? 'Musique Lo-Fi Anime activée 🎵✨' : 'Musique Lo-Fi coupée');
+
+  const renderMusicStudio = () => {
+    const list = $('music-track-list');
+    if (!list) return;
+    const cur = ambientAudio.getCurrentTrack();
+    list.innerHTML = MUSIC_TRACKS.map((t) => `
+      <button type="button" class="music-track-item ${t.id === cur.id ? 'active' : ''} ${t.id === cur.id && ambientAudio.enabled ? 'playing' : ''}" data-track-id="${escapeHtml(t.id)}">
+        <span class="music-track-ico">${t.icon}</span>
+        <span class="music-track-meta">
+          <span class="music-track-name">${escapeHtml(t.name)}</span>
+          <span class="music-track-sub">${escapeHtml(t.subtitle)}</span>
+        </span>
+        <span class="music-track-right">
+          <span class="music-eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="music-bpm">${t.bpm} BPM</span>
+        </span>
+      </button>
+    `).join('');
+
+    list.querySelectorAll('.music-track-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.dataset.trackId;
+        const alreadyPlayingThis = ambientAudio.enabled && ambientAudio.trackId === tid;
+        if (alreadyPlayingThis) {
+          ambientAudio.stop();
+          syncMusicUI(false);
+          showToast('Musique mise en pause');
+        } else {
+          ambientAudio.selectTrack(tid, true, syncMusicUI);
+          syncMusicUI(true);
+          const tr = ambientAudio.getCurrentTrack();
+          showToast(`${tr.icon} ${tr.name} activée ✨`, 2000);
+        }
+      });
+    });
+
+    const volSlider = $('slider-music-vol');
+    const volVal = $('val-music-vol');
+    if (volSlider) volSlider.value = ambientAudio.baseVolume.toFixed(2);
+    if (volVal) volVal.textContent = `${Math.round(ambientAudio.baseVolume * 100)}%`;
   };
-  $('btn-ambient')?.addEventListener('click', toggleLofi);
-  $('mob-btn-lofi')?.addEventListener('click', toggleLofi);
+
+  renderMusicStudio();
+
+  const toggleMusicPopover = (e) => {
+    e.stopPropagation();
+    setMusicPopoverOpen(!state.musicOpen);
+  };
+  $('btn-ambient')?.addEventListener('click', toggleMusicPopover);
+  $('mob-btn-lofi')?.addEventListener('click', toggleMusicPopover);
+  $('btn-music-close')?.addEventListener('click', () => setMusicPopoverOpen(false));
+  $('btn-music-play-toggle')?.addEventListener('click', () => {
+    const turningOn = ambientAudio.toggle(syncMusicUI);
+    syncMusicUI(turningOn);
+    const cur = ambientAudio.getCurrentTrack();
+    showToast(turningOn ? `${cur.icon} ${cur.name} activée ✨` : 'Musique mise en pause');
+  });
+  $('slider-music-vol')?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    ambientAudio.setVolume(v);
+    if ($('val-music-vol')) $('val-music-vol').textContent = `${Math.round(v * 100)}%`;
+  });
 
   // Playback buttons (Desktop + Mobile Floating Capsule)
   $('btn-play').addEventListener('click', togglePlayPause);
@@ -2173,6 +2670,7 @@ function bindUI() {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       setFxPopoverOpen(false);
+      setMusicPopoverOpen(false);
       closePhoneModal();
       document.body.classList.remove('mob-zen');
       return;
@@ -2241,9 +2739,9 @@ function bindUI() {
   $('btn-sub-larger').addEventListener('click', () => updateSubSize(1));
 
   // Quick shortcuts
-  $('btn-open-voice').addEventListener('click', () => switchTab('studio'));
+  $('btn-open-voice').addEventListener('click', () => navigateTab('studio'));
   $('btn-quick-upload').addEventListener('click', () => {
-    switchTab('studio');
+    navigateTab('studio');
     setTimeout(() => $('pdf-upload-input').click(), 120);
   });
   $('btn-quick-summary-audio').addEventListener('click', startFullAudioSummary);

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=11" />
+  <link rel="stylesheet" href="/css/style.css?v=12" />
   <script type="importmap">
     {
       "imports": {
@@ -43,7 +43,7 @@
     <div class="topbar-actions">
       <button id="btn-fx-toggle" class="btn-pill" title="Effets visuels (pétales, étoiles, neige, rayons) &amp; ma signature">✨ Effets</button>
       <button id="btn-phone-modal" class="btn-pill" title="Ouvrir sur ton téléphone ou iPad via QR Code">📱 Tél</button>
-      <button id="btn-ambient" class="btn-pill" title="Musique douce Lo-Fi d’ambiance">🎵 Lo-Fi</button>
+      <button id="btn-ambient" class="btn-pill" title="Choisir ta musique d’ambiance (4 pistes studio)">🎵 Musique</button>
       <button id="btn-cinema" class="btn-pill" title="Agrandir la scène anime 3D">⛶ Cinéma</button>
       <button id="btn-quick-upload" class="btn-pill" title="Importer un autre livre PDF">📄 + PDF</button>
       <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">✨ Résumé vocal</button>
@@ -155,6 +155,30 @@
           </div>
         </div>
 
+        <!-- Floating Multi-Track Music Studio Popover (Desktop & Mobile!) -->
+        <div class="fx-popover music-popover hidden" id="music-popover" role="dialog" aria-label="Studio Musical d’ambiance">
+          <div class="fx-pop-head">
+            <span>🎵 Ambiance Musicale</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="music-play-toggle" id="btn-music-play-toggle">▶ Lancer</button>
+              <button type="button" class="sub-mini-btn" id="btn-music-close" title="Fermer">✕</button>
+            </div>
+          </div>
+
+          <div class="music-track-list" id="music-track-list"></div>
+
+          <div class="fx-divider"></div>
+
+          <div class="music-vol-row">
+            <div class="fx-clock-top">
+              <span>🔊 Volume musique</span>
+              <span id="val-music-vol" style="font-variant-numeric:tabular-nums;color:#FFD0DC;">52%</span>
+            </div>
+            <input type="range" id="slider-music-vol" class="fx-clock-range" min="0.10" max="0.90" step="0.02" value="0.52" aria-label="Volume de la musique d’ambiance" />
+            <div class="music-duck-note">✨ Baisse automatiquement quand Hana lit ou te répond</div>
+          </div>
+        </div>
+
         <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (Ultra-Clean & Simple!) -->
         <div class="mob-top-bar" id="mob-top-bar">
           <button type="button" class="mob-status-pill" id="mob-status-pill" title="Ouvrir Style &amp; Ambiance">
@@ -170,12 +194,12 @@
         </div>
 
         <div class="mob-side-rail" id="mob-side-rail" aria-label="Actions rapides">
-          <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Musique douce Lo-Fi">
+          <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Choisir la musique d’ambiance">
             <span class="rail-ico">
               <span class="lofi-note-ico">🎵</span>
               <span class="lofi-eq" aria-hidden="true"><i></i><i></i><i></i></span>
             </span>
-            <span class="rail-lbl">Lo-Fi</span>
+            <span class="rail-lbl">Musique</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-fx" title="Effets, personnage, heure &amp; signature">
             <span class="rail-ico">✨</span>
@@ -320,6 +344,7 @@
       <div class="tab-panel" id="panel-study">
         <div class="study-subnav" id="study-subnav">
           <button class="subpill active" data-section="overview">⚡ Résumé 60s</button>
+          <button class="subpill" data-section="flashcards">🃏 Flashcards</button>
           <button class="subpill" data-section="phases">📈 Les 5 Phases</button>
           <button class="subpill" data-section="characters">🎭 Personnages</button>
           <button class="subpill" data-section="symbols">🔑 Thèmes &amp; Symboles</button>
@@ -497,6 +522,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=11"></script>
+  <script type="module" src="/js/app.js?v=12"></script>
 </body>
 </html>
