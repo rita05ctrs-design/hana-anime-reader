@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=12" />
+  <link rel="stylesheet" href="/css/style.css?v=13" />
   <script type="importmap">
     {
       "imports": {
@@ -24,29 +24,59 @@
     }
   </script>
 </head>
-<body>
+<body class="luxe-dark">
+  <div class="ambient-mesh" aria-hidden="true"></div>
+
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">花</div>
+      <div class="brand-mark" aria-hidden="true"><span>花</span></div>
       <div class="brand-text">
-        <h1 class="brand-title" style="margin:0;">Hana · Lectrice Anime 3D</h1>
+        <div class="brand-title-row">
+          <h1 class="brand-title" style="margin:0;">Hana Studio</h1>
+          <span class="brand-tier">3D</span>
+        </div>
         <div class="brand-sub" id="active-book-subtitle">Le Dieu du carnage · Yasmina Reza</div>
       </div>
     </div>
 
     <div class="topbar-center">
-      <select id="book-select" class="book-picker" aria-label="Choisir un livre">
-        <option value="le-dieu-du-carnage">Le Dieu du carnage — Yasmina Reza</option>
-      </select>
+      <div class="book-picker-wrap">
+        <svg class="ico book-picker-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <select id="book-select" class="book-picker" aria-label="Choisir un livre">
+          <option value="le-dieu-du-carnage">Le Dieu du carnage — Yasmina Reza</option>
+        </select>
+      </div>
     </div>
 
     <div class="topbar-actions">
-      <button id="btn-fx-toggle" class="btn-pill" title="Effets visuels (pétales, étoiles, neige, rayons) &amp; ma signature">✨ Effets</button>
-      <button id="btn-phone-modal" class="btn-pill" title="Ouvrir sur ton téléphone ou iPad via QR Code">📱 Tél</button>
-      <button id="btn-ambient" class="btn-pill" title="Choisir ta musique d’ambiance (4 pistes studio)">🎵 Musique</button>
-      <button id="btn-cinema" class="btn-pill" title="Agrandir la scène anime 3D">⛶ Cinéma</button>
-      <button id="btn-quick-upload" class="btn-pill" title="Importer un autre livre PDF">📄 + PDF</button>
-      <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">✨ Résumé vocal</button>
+      <button id="btn-theme-toggle" class="btn-pill icon-only-pill" title="Basculer Mode Luxe Sombre / Mode Clair Éditorial" aria-label="Changer de thème">
+        <svg class="ico ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="ico ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <button id="btn-fx-toggle" class="btn-pill" title="Style, effets visuels, heure &amp; signature">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+        <span>Style</span>
+      </button>
+      <button id="btn-ambient" class="btn-pill" title="Choisir ta musique d’ambiance (4 pistes studio)">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span id="btn-ambient-label">Musique</span>
+      </button>
+      <button id="btn-cinema" class="btn-pill" title="Agrandir la scène anime 3D">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        <span>Cinéma</span>
+      </button>
+      <button id="btn-phone-modal" class="btn-pill" title="Ouvrir sur ton téléphone ou iPad via QR Code">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>
+        <span>Mobile</span>
+      </button>
+      <button id="btn-quick-upload" class="btn-pill" title="Importer un livre PDF privé">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6m-3 3h6"/></svg>
+        <span>+ PDF</span>
+      </button>
+      <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span>Résumé vocal</span>
+      </button>
     </div>
   </header>
 
@@ -67,8 +97,12 @@
         </div>
 
         <div class="vrm-loader" id="vrm-loader">
-          <div class="spinner"></div>
-          <div id="vrm-loader-text" style="font-weight:700;font-size:13.5px;">Préparation d'Hana en 3D…</div>
+          <div class="loader-crest">
+            <div class="loader-ring"></div>
+            <span class="loader-kanji">花</span>
+          </div>
+          <div class="loader-brand">HANA STUDIO</div>
+          <div id="vrm-loader-text" class="loader-sub">Préparation de la scène 3D…</div>
         </div>
 
         <div class="stage-hud-wrap">
@@ -82,7 +116,7 @@
             </div>
 
             <div class="hud-group" style="justify-content:flex-end;">
-              <button class="hud-chip active" data-scene="auto" id="scene-auto" title="Synchronise tout le décor, la lumière 3D et le site en temps réel avec l’heure">🕒 Temps réel</button>
+              <button class="hud-chip active" data-scene="auto" id="scene-auto" title="Synchronise le décor et la lumière 3D en temps réel avec l’heure">🕒 Temps réel</button>
               <span class="status-badge" id="status-badge">
                 <span class="status-dot" id="status-dot"></span>
                 <span id="status-text">Prête à lire</span>
@@ -97,14 +131,14 @@
         <!-- Floating Effects, Character, Real-Time Sky & Personal Signature Studio -->
         <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Style, Effets &amp; Signature">
           <div class="fx-pop-head">
-            <span>✨ Style, Ambiance &amp; Signature</span>
+            <span>Style, Ambiance &amp; Signature</span>
             <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer">✕</button>
           </div>
 
           <div class="fx-char-row" role="group" aria-label="Personnage &amp; Cadrage">
-            <button type="button" class="fx-style-btn active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana">🌸 Hana</button>
-            <button type="button" class="fx-style-btn" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino">🎀 Shino</button>
-            <button type="button" class="fx-style-btn" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui">✨ Yui</button>
+            <button type="button" class="fx-style-btn active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana">Hana</button>
+            <button type="button" class="fx-style-btn" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino">Shino</button>
+            <button type="button" class="fx-style-btn" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui">Yui</button>
           </div>
 
           <div class="fx-char-row" role="group" aria-label="Cadrage caméra">
@@ -129,28 +163,40 @@
           <div class="fx-clock-box">
             <div class="fx-clock-top">
               <span id="fx-clock-readout">🕒 Temps réel</span>
-              <button type="button" class="sub-mini-btn" id="btn-clock-live" title="Revenir à ton heure réelle">🕒 Heure réelle</button>
+              <button type="button" class="sub-mini-btn" id="btn-clock-live" title="Revenir à ton heure réelle">Heure réelle</button>
             </div>
             <input type="range" id="slider-clock-preview" class="fx-clock-range" min="0" max="23.5" step="0.5" value="14" aria-label="Tester une heure de la journée" />
             <div class="fx-clock-ticks">
-              <span>00h 🌙</span><span>07h 🌅</span><span>13h ☀️</span><span>18h 🌇</span><span>23h 🌙</span>
+              <span>00h</span><span>07h</span><span>13h</span><span>18h</span><span>23h</span>
             </div>
-            <div class="fx-char-row" style="margin-top:7px;" role="group" aria-label="Ambiance rapide">
-              <button type="button" class="fx-style-btn" data-scene="day" id="scene-day">🌸 Matin</button>
-              <button type="button" class="fx-style-btn" data-scene="sunset" id="scene-sunset">🌇 Soir</button>
-              <button type="button" class="fx-style-btn" data-scene="night" id="scene-night">🌙 Nuit</button>
+            <div class="fx-char-row" style="margin-top:7px;" role="group" aria-label="Ambiance du décor">
+              <button type="button" class="fx-style-btn" data-scene="day" id="scene-day">Matin</button>
+              <button type="button" class="fx-style-btn" data-scene="sunset" id="scene-sunset">Soir</button>
+              <button type="button" class="fx-style-btn" data-scene="night" id="scene-night">Nuit</button>
+            </div>
+          </div>
+
+          <div class="fx-divider"></div>
+
+          <div class="fx-clock-box" style="margin-bottom:2px;">
+            <div class="fx-clock-top" style="margin-bottom:6px;">
+              <span>Thème de l’interface</span>
+            </div>
+            <div class="fx-char-row" style="grid-template-columns:1fr 1fr;" role="group" aria-label="Thème interface">
+              <button type="button" class="fx-style-btn active" data-ui-theme="dark" id="ui-theme-dark">Luxe Sombre</button>
+              <button type="button" class="fx-style-btn" data-ui-theme="light" id="ui-theme-light">Clair Éditorial</button>
             </div>
           </div>
 
           <div class="fx-divider"></div>
 
           <div class="fx-sig-row">
-            <label for="sig-input" style="font-size:11.5px;font-weight:700;color:#FFD0DC;">✍️ Personnalise ta signature</label>
+            <label for="sig-input" style="font-size:11.5px;font-weight:700;color:#FFD0DC;">Personnalise ta signature</label>
             <input type="text" id="sig-input" class="fx-input" placeholder="Ex : ✦ Rita" maxlength="28" value="✦ Rita" />
             <div class="fx-style-row" role="group" aria-label="Style de signature">
-              <button type="button" class="fx-style-btn active" data-sig-style="script">✒️ Calligraphie</button>
-              <button type="button" class="fx-style-btn" data-sig-style="hanko">💮 Tampon JP</button>
-              <button type="button" class="fx-style-btn" data-sig-style="minimal">✦ Moderne</button>
+              <button type="button" class="fx-style-btn active" data-sig-style="script">Calligraphie</button>
+              <button type="button" class="fx-style-btn" data-sig-style="hanko">Tampon JP</button>
+              <button type="button" class="fx-style-btn" data-sig-style="minimal">Moderne</button>
             </div>
           </div>
         </div>
@@ -158,7 +204,7 @@
         <!-- Floating Multi-Track Music Studio Popover (Desktop & Mobile!) -->
         <div class="fx-popover music-popover hidden" id="music-popover" role="dialog" aria-label="Studio Musical d’ambiance">
           <div class="fx-pop-head">
-            <span>🎵 Ambiance Musicale</span>
+            <span>Ambiance Musicale</span>
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="music-play-toggle" id="btn-music-play-toggle">▶ Lancer</button>
               <button type="button" class="sub-mini-btn" id="btn-music-close" title="Fermer">✕</button>
@@ -171,21 +217,21 @@
 
           <div class="music-vol-row">
             <div class="fx-clock-top">
-              <span>🔊 Volume musique</span>
+              <span>Volume musique</span>
               <span id="val-music-vol" style="font-variant-numeric:tabular-nums;color:#FFD0DC;">52%</span>
             </div>
             <input type="range" id="slider-music-vol" class="fx-clock-range" min="0.10" max="0.90" step="0.02" value="0.52" aria-label="Volume de la musique d’ambiance" />
-            <div class="music-duck-note">✨ Baisse automatiquement quand Hana lit ou te répond</div>
+            <div class="music-duck-note">Baisse automatiquement quand Hana lit ou te répond</div>
           </div>
         </div>
 
-        <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (Ultra-Clean & Simple!) -->
+        <!-- MOBILE FULL-SCREEN ANIME COMPANION OVERLAY (Ultra-Premium Glass!) -->
         <div class="mob-top-bar" id="mob-top-bar">
           <button type="button" class="mob-status-pill" id="mob-status-pill" title="Ouvrir Style &amp; Ambiance">
             <span class="mob-pill-dot" id="mob-pill-dot"></span>
             <span class="mob-pill-name" id="mob-char-label">Hana</span>
             <span class="mob-pill-sep">·</span>
-            <span id="mob-clock-label">🕒 Auto</span>
+            <span id="mob-clock-label">Auto</span>
           </button>
 
           <button type="button" class="stage-signature mob-signature style-script" id="mob-stage-signature" title="Modifier ta signature">
@@ -196,22 +242,22 @@
         <div class="mob-side-rail" id="mob-side-rail" aria-label="Actions rapides">
           <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Choisir la musique d’ambiance">
             <span class="rail-ico">
-              <span class="lofi-note-ico">🎵</span>
+              <span class="lofi-note-ico"><svg class="ico-rail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
               <span class="lofi-eq" aria-hidden="true"><i></i><i></i><i></i></span>
             </span>
             <span class="rail-lbl">Musique</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-fx" title="Effets, personnage, heure &amp; signature">
-            <span class="rail-ico">✨</span>
+            <span class="rail-ico"><svg class="ico-rail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg></span>
             <span class="rail-lbl">Style</span>
           </button>
           <button type="button" class="mob-rail-btn" id="mob-btn-zen" title="Admirer Hana en plein écran pur">
-            <span class="rail-ico">👁️</span>
+            <span class="rail-ico"><svg class="ico-rail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
             <span class="rail-lbl">Zen</span>
           </button>
         </div>
 
-        <button type="button" class="mob-zen-exit" id="mob-btn-zen-exit">👁️ Interface</button>
+        <button type="button" class="mob-zen-exit" id="mob-btn-zen-exit">Afficher l’interface</button>
 
         <!-- Visual Novel Cinema Subtitles (+ Clean Mobile Floating Playback Capsule) -->
         <div class="subtitle-overlay" id="subtitle-overlay">
@@ -239,13 +285,19 @@
           </div>
 
           <div class="mob-play-capsule" id="mob-play-capsule">
-            <button type="button" class="mob-ctrl-btn" id="mob-btn-prev" title="Réplique précédente">⏮</button>
+            <button type="button" class="mob-ctrl-btn" id="mob-btn-prev" title="Réplique précédente" aria-label="Précédent">
+              <svg class="ico-ctrl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+            </button>
             <button type="button" class="mob-play-main" id="mob-btn-play" title="Lire / Pause">
               <span id="mob-play-icon">▶</span>
               <span id="mob-play-label">Lire</span>
             </button>
-            <button type="button" class="mob-ctrl-btn" id="mob-btn-next" title="Réplique suivante">⏭</button>
-            <button type="button" class="mob-ctrl-btn mob-mic-pill" id="mob-btn-mic" title="Parler à Hana en direct au micro">🎙️</button>
+            <button type="button" class="mob-ctrl-btn" id="mob-btn-next" title="Réplique suivante" aria-label="Suivant">
+              <svg class="ico-ctrl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+            <button type="button" class="mob-ctrl-btn mob-mic-pill" id="mob-btn-mic" title="Parler à Hana en direct au micro" aria-label="Micro">
+              <svg class="ico-ctrl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </button>
           </div>
         </div>
       </div>
@@ -261,19 +313,28 @@
         </div>
         <div class="transport-buttons">
           <div class="transport-main">
-            <button id="btn-prev" class="icon-btn" title="Réplique précédente (←)">⏮</button>
+            <button id="btn-prev" class="icon-btn" title="Réplique précédente (←)" aria-label="Précédent">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+            </button>
             <button id="btn-play" class="play-btn" title="Lire / Pause (Espace)">
               <span id="play-icon">▶</span>
               <span id="play-label">Lire le livre</span>
             </button>
-            <button id="btn-next" class="icon-btn" title="Réplique suivante (→)">⏭</button>
-            <button id="btn-stop" class="icon-btn" title="Arrêter">⏹</button>
+            <button id="btn-next" class="icon-btn" title="Réplique suivante (→)" aria-label="Suivant">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+            <button id="btn-stop" class="icon-btn" title="Arrêter" aria-label="Arrêter">
+              <svg class="ico" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
           </div>
 
           <div class="transport-extras">
             <button id="btn-speed-cycle" class="btn-pill" title="Changer la vitesse de lecture">1.0×</button>
             <button id="btn-sub-toggle" class="btn-pill active" title="Afficher/Masquer les sous-titres">CC</button>
-            <button id="btn-open-voice" class="btn-pill" title="Personnaliser la voix">🎚️ Voix</button>
+            <button id="btn-open-voice" class="btn-pill" title="Personnaliser la voix">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
+              <span>Voix</span>
+            </button>
           </div>
         </div>
       </div>
@@ -286,7 +347,7 @@
       <div class="mob-sheet-bar" id="mob-sheet-bar">
         <div class="mob-sheet-handle" aria-hidden="true"></div>
         <div class="mob-sheet-head-row">
-          <span class="mob-sheet-title" id="mob-sheet-title">📖 Livre en direct</span>
+          <span class="mob-sheet-title" id="mob-sheet-title">Livre en direct</span>
           <div style="display:flex;align-items:center;gap:6px;">
             <button type="button" class="mob-sheet-action" id="btn-mob-sheet-expand" title="Agrandir / Réduire le panneau">⤢</button>
             <button type="button" class="mob-sheet-action" id="btn-mob-sheet-close" title="Fermer et revenir à Hana plein écran">✕</button>
@@ -295,10 +356,22 @@
       </div>
 
       <nav class="workspace-tabs" role="tablist">
-        <button class="tab-btn active" role="tab" data-tab="reader" id="tab-reader">📖 Livre en direct</button>
-        <button class="tab-btn" role="tab" data-tab="study" id="tab-study">🎓 Résumé &amp; Examens</button>
-        <button class="tab-btn" role="tab" data-tab="chat" id="tab-chat">💬 Parler à Hana</button>
-        <button class="tab-btn" role="tab" data-tab="studio" id="tab-studio">🎚️ Voix &amp; Livres</button>
+        <button class="tab-btn active" role="tab" data-tab="reader" id="tab-reader">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>Livre en direct</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="study" id="tab-study">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span>Résumé &amp; Examens</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="chat" id="tab-chat">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Parler à Hana</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="studio" id="tab-studio">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
+          <span>Voix &amp; Livres</span>
+        </button>
       </nav>
 
       <!-- TAB 1: LIVE SYNCHRONIZED BOOK -->
@@ -313,7 +386,7 @@
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <select id="phase-jump-select" class="phase-select" aria-label="Aller à un moment clé"></select>
             <input type="search" id="book-search-input" class="search-input" placeholder="Chercher un mot, citation…" aria-label="Rechercher dans le livre" />
-            <button id="btn-autoscroll" class="btn-pill active" title="Suivi automatique de la lecture">📍 Suivre</button>
+            <button id="btn-autoscroll" class="btn-pill active" title="Suivi automatique de la lecture">Suivre</button>
           </div>
         </div>
 
@@ -343,14 +416,14 @@
       <!-- TAB 2: ULTRA-SIMPLE EXAM SUMMARIES & QUIZ -->
       <div class="tab-panel" id="panel-study">
         <div class="study-subnav" id="study-subnav">
-          <button class="subpill active" data-section="overview">⚡ Résumé 60s</button>
-          <button class="subpill" data-section="flashcards">🃏 Flashcards</button>
-          <button class="subpill" data-section="phases">📈 Les 5 Phases</button>
-          <button class="subpill" data-section="characters">🎭 Personnages</button>
-          <button class="subpill" data-section="symbols">🔑 Thèmes &amp; Symboles</button>
-          <button class="subpill" data-section="quotes">💬 Citations d'examen</button>
-          <button class="subpill" data-section="essays">📝 Plans Dissertation</button>
-          <button class="subpill" data-section="quiz">🏆 Quiz Examen</button>
+          <button class="subpill active" data-section="overview">Résumé 60s</button>
+          <button class="subpill" data-section="flashcards">Flashcards</button>
+          <button class="subpill" data-section="phases">Les 5 Phases</button>
+          <button class="subpill" data-section="characters">Personnages</button>
+          <button class="subpill" data-section="symbols">Thèmes &amp; Symboles</button>
+          <button class="subpill" data-section="quotes">Citations</button>
+          <button class="subpill" data-section="essays">Dissertations</button>
+          <button class="subpill" data-section="quiz">Quiz Examen</button>
         </div>
         <div class="study-scroll" id="study-content"></div>
       </div>
@@ -361,7 +434,7 @@
           <div class="chat-messages" id="chat-messages"></div>
           <div class="chat-suggestions" id="chat-suggestions"></div>
           <form class="chat-composer" id="chat-form">
-            <button type="button" id="btn-mic" class="mic-btn" title="Parler à Hana au micro">🎙️</button>
+            <button type="button" id="btn-mic" class="mic-btn" title="Parler à Hana au micro" aria-label="Micro"><svg class="ico-ctrl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
             <input type="text" id="chat-input" class="chat-input" placeholder="Écris à Hana…" autocomplete="off" enterkeyhint="send" />
             <button type="submit" id="btn-chat-send" class="btn-pill primary" style="padding:10px 18px;">Envoyer</button>
           </form>
@@ -372,7 +445,7 @@
       <div class="tab-panel" id="panel-studio">
         <div class="studio-scroll">
           <section class="studio-section">
-            <h3>🎙️ Voix Anime Ultra-Mignonne (Style Itsuki Nakano · Zéro Robot)</h3>
+            <h3>Voix Anime HD · Style Itsuki Nakano</h3>
             <p class="muted">Nouveau moteur <strong>Anime Analogique HD</strong> : voix douce, aiguë et ultra-mignonne façon héroïne d’anime VF sans aucun effet robotique. Choisis le preset <strong>Itsuki</strong> (par défaut), <strong>Yui Super Aiguë</strong> ou ajuste la hauteur juste en dessous !</p>
 
             <div class="voice-grid" id="voice-grid"></div>
@@ -471,23 +544,23 @@
   <!-- Floating Glass Native Mobile Bottom Dock -->
   <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Navigation mobile">
     <button type="button" class="mob-nav-btn active" data-mob-tab="stage" id="mob-tab-stage">
-      <span class="mob-ico" aria-hidden="true">🌸</span>
+      <span class="mob-ico" aria-hidden="true"><svg class="ico-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg></span>
       <span>Hana</span>
     </button>
     <button type="button" class="mob-nav-btn" data-mob-tab="reader" id="mob-tab-reader">
-      <span class="mob-ico" aria-hidden="true">📖</span>
+      <span class="mob-ico" aria-hidden="true"><svg class="ico-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
       <span>Livre</span>
     </button>
     <button type="button" class="mob-nav-btn" data-mob-tab="study" id="mob-tab-study">
-      <span class="mob-ico" aria-hidden="true">🎓</span>
+      <span class="mob-ico" aria-hidden="true"><svg class="ico-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></span>
       <span>Examens</span>
     </button>
     <button type="button" class="mob-nav-btn" data-mob-tab="chat" id="mob-tab-chat">
-      <span class="mob-ico" aria-hidden="true">💬</span>
+      <span class="mob-ico" aria-hidden="true"><svg class="ico-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
       <span>Parler</span>
     </button>
     <button type="button" class="mob-nav-btn" data-mob-tab="studio" id="mob-tab-studio">
-      <span class="mob-ico" aria-hidden="true">🎚️</span>
+      <span class="mob-ico" aria-hidden="true"><svg class="ico-dock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg></span>
       <span>Voix</span>
     </button>
   </nav>
@@ -496,7 +569,7 @@
   <div class="modal-backdrop hidden" id="phone-modal" role="dialog" aria-modal="true" aria-labelledby="phone-modal-title">
     <div class="modal-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-        <h3 id="phone-modal-title" style="margin:0;font-size:17px;font-weight:800;">📱 Ouvrir sur Téléphone / iPad</h3>
+        <h3 id="phone-modal-title" style="margin:0;font-size:17px;font-weight:800;">Ouvrir sur Téléphone / iPad</h3>
         <button type="button" class="btn-pill" id="btn-close-phone-modal" style="padding:4px 10px;">✕</button>
       </div>
       <p style="margin:6px 0 10px;font-size:12.5px;color:var(--ink-soft);">
@@ -522,6 +595,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=12"></script>
+  <script type="module" src="/js/app.js?v=13"></script>
 </body>
 </html>

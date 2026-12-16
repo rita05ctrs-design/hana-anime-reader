@@ -199,6 +199,7 @@ const state = {
   lastPdfKey: '',
   currentPdfPageIdx: 0,
   sceneTheme: localStorage.getItem('hana_scene_mode_v2') || 'auto', // 'auto' | 'day' | 'sunset' | 'night'
+  uiTheme: localStorage.getItem('hana_ui_theme_v1') || 'dark', // 'dark' (Luxe Sombre) | 'light' (Clair Éditorial)
   clockPreviewHour: null, // null = real local system time, number (0..23.5) = live preview
   cinemaMode: false,
   fx: loadJsonPref('hana_fx_v1', DEFAULT_FX),
@@ -1099,15 +1100,15 @@ function renderStudySection() {
     container.innerHTML = `
       <div class="study-hero">
         <div class="study-hero-copy">
-          <span class="hero-kicker">✨ STUDIO RÉVISION PREMIUM · ${escapeHtml(state.book.title)}</span>
+          <span class="hero-kicker">✦ STUDIO RÉVISION · ${escapeHtml(state.book.title)}</span>
           <h2>L’essentiel pour viser 20/20</h2>
           <p>${escapeHtml(ov.pitch || '')}</p>
         </div>
         <div class="study-hero-actions">
-          <button class="btn-pill primary" id="btn-hero-summary">🔊 Écouter tout le résumé</button>
-          <button class="btn-pill" id="btn-hero-flashcards">🃏 Flashcards (${masteredCount}/${allCards.length})</button>
-          <button class="btn-pill" id="btn-hero-quiz">🏆 Lancer le Quiz</button>
-          <button class="btn-pill" id="btn-hero-copy">📋 Copier la fiche</button>
+          <button class="btn-pill primary" id="btn-hero-summary"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg><span>Écouter le résumé</span></button>
+          <button class="btn-pill" id="btn-hero-flashcards"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 3h11a2 2 0 0 1 2 2v11"/></svg><span>Flashcards (${masteredCount}/${allCards.length})</span></button>
+          <button class="btn-pill" id="btn-hero-quiz"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><span>Quiz</span></button>
+          <button class="btn-pill" id="btn-hero-copy"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copier</span></button>
         </div>
       </div>
 
@@ -1918,6 +1919,17 @@ function setSceneTheme(mode) {
   }
 }
 
+function applyUiTheme(mode = state.uiTheme) {
+  const isDark = mode !== 'light';
+  state.uiTheme = isDark ? 'dark' : 'light';
+  try { localStorage.setItem('hana_ui_theme_v1', state.uiTheme); } catch {}
+  document.body.classList.toggle('luxe-dark', isDark);
+  document.body.classList.toggle('luxe-light', !isDark);
+  document.querySelectorAll('[data-ui-theme]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.uiTheme === state.uiTheme);
+  });
+}
+
 // ===== Visual Effects & Personal Signature Studio =====
 function savePrefs() {
   try {
@@ -2075,10 +2087,10 @@ function closePhoneModal() {
 
 // ===== Native Full-Screen Mobile 5-Tab Sheet Controller =====
 const MOB_SHEET_TITLES = {
-  reader: '📖 Livre en direct',
-  study: '🎓 Résumé & Examens',
-  chat: '💬 Parler à Hana',
-  studio: '🎚️ Voix & Livres',
+  reader: 'Livre en direct',
+  study: 'Résumé & Examens',
+  chat: 'Parler à Hana',
+  studio: 'Voix & Livres',
 };
 
 function openMobileTab(mobTab) {
@@ -2105,7 +2117,7 @@ function openMobileTab(mobTab) {
   const titleEl = $('mob-sheet-title');
   if (titleEl) {
     titleEl.textContent = (mobTab === 'reader' && state.book?.title)
-      ? `📖 ${state.book.title}`
+      ? state.book.title
       : (MOB_SHEET_TITLES[mobTab] || 'Hana');
   }
   document.body.classList.add('mob-sheet-open');
@@ -2564,12 +2576,24 @@ function bindUI() {
     $('btn-cinema').classList.toggle('active', state.cinemaMode);
   });
 
+  // Luxury Dark / Editorial Light Theme Switcher (independent of Hana's real-time 3D sky!)
+  $('btn-theme-toggle')?.addEventListener('click', () => {
+    applyUiTheme(state.uiTheme === 'dark' ? 'light' : 'dark');
+    showToast(state.uiTheme === 'dark' ? 'Thème Luxe Sombre activé ✨' : 'Thème Clair Éditorial activé ☀️', 1800);
+  });
+  document.querySelectorAll('[data-ui-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyUiTheme(btn.dataset.uiTheme);
+    });
+  });
+
   // Multi-Track Luxury Anime Music Studio (4 Studio Tracks + Volume Slider — works on iPhone even in Silent Mode!)
   const syncMusicUI = (isOn = ambientAudio.enabled, err = null) => {
     const cur = ambientAudio.getCurrentTrack();
     $('btn-ambient')?.classList.toggle('active', isOn);
-    if ($('btn-ambient')) {
-      $('btn-ambient').textContent = isOn ? `${cur.icon} ${cur.name.split(' ')[0]} ON` : '🎵 Musique';
+    const ambLbl = $('btn-ambient-label');
+    if (ambLbl) {
+      ambLbl.textContent = isOn ? cur.name.split(' ')[0] : 'Musique';
     }
     $('mob-btn-lofi')?.classList.toggle('active', isOn);
     $('stage-viewport')?.classList.toggle('is-lofi', isOn);
@@ -3033,6 +3057,7 @@ function bindMobileKeyboardGuard() {
 async function init() {
   bindUI();
   renderVoiceStudio();
+  applyUiTheme(state.uiTheme);
   setSceneTheme(state.sceneTheme || 'auto');
   applyEffects();
 

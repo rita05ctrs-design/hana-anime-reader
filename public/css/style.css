@@ -1194,10 +1194,10 @@ body.night .stage-aura {
 .speaker-alain     { background: #E8EEFB; color: #314B87; }
 .speaker-narrateur { background: var(--surface-soft); color: var(--ink-muted); }
 
-body.night .speaker-veronique { background: rgba(240, 113, 141, 0.22); color: #FFADC0; }
-body.night .speaker-michel    { background: rgba(112, 196, 158, 0.20); color: #8DE0B9; }
-body.night .speaker-annette   { background: rgba(228, 178, 105, 0.22); color: #F5CA88; }
-body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B4C7F7; }
+body.luxe-dark .speaker-veronique { background: rgba(244, 107, 142, 0.22); color: #FFADC0; }
+body.luxe-dark .speaker-michel    { background: rgba(110, 212, 168, 0.20); color: #8DE0B9; }
+body.luxe-dark .speaker-annette   { background: rgba(236, 192, 120, 0.22); color: #F5CA88; }
+body.luxe-dark .speaker-alain     { background: rgba(148, 172, 232, 0.22); color: #B4C7F7; }
 
 .segment-page-tag {
   font-size: 11px;
@@ -2102,12 +2102,13 @@ body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B
     transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), height 0.28s cubic-bezier(0.32, 0.72, 0, 1);
     overflow: hidden;
   }
-  body.night .workspace-column {
-    background: rgba(22, 17, 28, 0.94);
+  body.luxe-dark .workspace-column {
+    background: rgba(18, 14, 27, 0.95);
     border-top-color: rgba(255, 224, 236, 0.16);
   }
-  body.sunset .workspace-column {
-    background: rgba(253, 245, 238, 0.95);
+  body.luxe-light .workspace-column {
+    background: rgba(255, 252, 248, 0.96);
+    border-top-color: rgba(162, 134, 114, 0.24);
   }
   body.mob-sheet-open .workspace-column {
     transform: translate3d(0, 0, 0);
@@ -2482,15 +2483,15 @@ body.night .speaker-alain     { background: rgba(146, 168, 227, 0.22); color: #B
   opacity: 1;
   transform: translate3d(-50%, 0, 0) scale(1);
 }
-body.night .hana-poke-bubble {
-  background: rgba(34, 24, 40, 0.96);
+body.luxe-dark .hana-poke-bubble {
+  background: rgba(24, 17, 34, 0.96);
   color: #FFF6F4;
-  border-color: rgba(240, 113, 141, 0.72);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52), 0 0 0 4px rgba(240, 113, 141, 0.22);
+  border-color: rgba(244, 107, 142, 0.68);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52), 0 0 0 4px rgba(244, 107, 142, 0.22);
 }
-body.night .hana-poke-bubble::after {
-  background: rgba(34, 24, 40, 0.96);
-  border-color: rgba(240, 113, 141, 0.72);
+body.luxe-dark .hana-poke-bubble::after {
+  background: rgba(24, 17, 34, 0.96);
+  border-color: rgba(244, 107, 142, 0.68);
 }
 
 /* Clean horizontal row inside Style/Effects popover (Character, Camera, Scene) */
@@ -2701,9 +2702,9 @@ body.night .hana-poke-bubble::after {
   position: relative;
   box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-body.night .study-card,
-body.night .studio-section {
-  background: linear-gradient(180deg, rgba(29, 23, 40, 0.96) 0%, rgba(22, 17, 31, 0.98) 100%);
+body.luxe-dark .study-card,
+body.luxe-dark .studio-section {
+  background: linear-gradient(180deg, rgba(25, 19, 37, 0.94) 0%, rgba(18, 14, 28, 0.98) 100%);
 }
 
 /* ===== Multi-Track Music Studio Popover ===== */
@@ -3262,7 +3263,7 @@ body.night .studio-section {
   border-color: rgba(225, 29, 72, 0.55);
   color: #E11D48;
 }
-body.night .quiz-option.wrong {
+body.luxe-dark .quiz-option.wrong {
   background: rgba(244, 63, 94, 0.18);
   border-color: rgba(251, 113, 133, 0.55);
   color: #FDA4AF;
@@ -3367,3 +3368,521 @@ body.night .quiz-option.wrong {
     bottom: calc(92px + env(safe-area-inset-bottom));
   }
 }
+
+/* ==========================================================================
+   HANA STUDIO · ÉDITION CINÉMA (TRUE FLAGSHIP LUXURY REDESIGN — PC & MOBILE)
+   ========================================================================== */
+
+/* 1. Bespoke Thin-Stroke Vector SVG Icons */
+.ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  stroke: currentColor;
+}
+.ico-rail {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+.ico-ctrl {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.ico-dock {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.icon-only-pill {
+  padding: 7px 9.5px;
+}
+body.luxe-dark .ico-moon { display: none; }
+body.luxe-light .ico-sun { display: none; }
+
+/* 2. Decoupled Flagship UI Palette: Luxe Sombre (Default!) vs Clair Éditorial */
+body.luxe-dark {
+  --bg: #08060D;
+  --surface: #120E1B;
+  --surface-soft: #1B1527;
+  --surface-hover: #241D34;
+  --border: rgba(255, 226, 236, 0.095);
+  --border-strong: rgba(255, 218, 232, 0.19);
+  --ink: #FAF4EE;
+  --ink-soft: #D7CAC4;
+  --ink-muted: #988A8E;
+  --accent: #F46B8E;
+  --accent-2: #F0A36B;
+  --accent-hover: #F883A2;
+  --accent-soft: rgba(244, 107, 142, 0.14);
+  --accent-ring: rgba(244, 107, 142, 0.30);
+  --gold: #ECC078;
+  --gold-soft: rgba(236, 192, 120, 0.14);
+  --sage: #6ED4A8;
+  --sage-soft: rgba(110, 212, 168, 0.14);
+  --indigo: #94ACE8;
+  --indigo-soft: rgba(148, 172, 232, 0.14);
+  --shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 18px 44px rgba(0, 0, 0, 0.52);
+  --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.72);
+}
+
+body.luxe-light {
+  --bg: #F4EFE9;
+  --surface: #FFFDFB;
+  --surface-soft: #F3EAE1;
+  --surface-hover: #E9DDD1;
+  --border: rgba(154, 124, 104, 0.22);
+  --border-strong: rgba(144, 112, 90, 0.38);
+  --ink: #1D1617;
+  --ink-soft: #524540;
+  --ink-muted: #84746C;
+  --accent: #D64366;
+  --accent-2: #E98061;
+  --accent-hover: #BC3153;
+  --accent-soft: rgba(214, 67, 102, 0.09);
+  --accent-ring: rgba(214, 67, 102, 0.22);
+  --gold: #AF742B;
+  --gold-soft: rgba(175, 116, 43, 0.11);
+  --sage: #2D7A5C;
+  --sage-soft: rgba(45, 122, 92, 0.10);
+  --shadow-sm: 0 4px 16px rgba(38, 22, 18, 0.055);
+  --shadow-md: 0 14px 36px rgba(38, 22, 18, 0.095);
+  --shadow-lg: 0 24px 56px rgba(24, 14, 16, 0.18);
+}
+
+/* 3. Ambient Aurora Silk Mesh Behind the Floating Architectural Shell */
+.ambient-mesh {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(62% 54% at 14% 12%, rgba(244, 107, 142, 0.13) 0%, transparent 66%),
+    radial-gradient(50% 48% at 88% 18%, rgba(236, 192, 120, 0.10) 0%, transparent 64%),
+    radial-gradient(55% 50% at 70% 92%, rgba(140, 92, 220, 0.10) 0%, transparent 68%);
+}
+body.luxe-light .ambient-mesh {
+  background:
+    radial-gradient(60% 50% at 15% 10%, rgba(217, 70, 104, 0.08) 0%, transparent 66%),
+    radial-gradient(52% 48% at 86% 18%, rgba(236, 178, 102, 0.10) 0%, transparent 64%);
+}
+
+/* 4. Sculpted Luxury Topbar & Brand Monogram */
+.topbar {
+  height: 62px;
+  padding: 0 20px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.brand-mark {
+  width: 39px;
+  height: 39px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #F46B8E 0%, #DF4B72 52%, #ECC078 100%);
+  box-shadow: 0 8px 22px rgba(244, 107, 142, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(255, 232, 240, 0.25);
+}
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.brand-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.brand-tier {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 2px 6.5px;
+  border-radius: 999px;
+  color: var(--gold);
+  background: var(--gold-soft);
+  border: 1px solid rgba(236, 192, 120, 0.34);
+}
+
+.book-picker-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.book-picker-ico {
+  position: absolute;
+  left: 12px;
+  color: var(--accent);
+  pointer-events: none;
+}
+.book-picker {
+  padding: 8px 14px 8px 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 12.6px;
+  font-weight: 600;
+  max-width: 270px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.topbar-actions {
+  gap: 7px;
+}
+.btn-pill {
+  padding: 7.5px 13px;
+  font-size: 12.3px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  background: color-mix(in srgb, var(--surface-soft) 88%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.btn-pill.primary {
+  background: linear-gradient(135deg, #F46B8E 0%, #E04B72 48%, #EE9B66 100%);
+  box-shadow: 0 8px 24px rgba(244, 107, 142, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+/* 5. Floating Sculpted Architectural Split Layout (Desktop) */
+@media (min-width: 921px) {
+  .app-shell {
+    position: relative;
+    z-index: 1;
+    height: calc(100dvh - 62px);
+    padding: 13px 16px 15px;
+    gap: 14px;
+    background: transparent;
+  }
+
+  .stage-column,
+  .workspace-column {
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(22px) saturate(155%);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+
+  .stage-column {
+    border-right: 1px solid var(--border);
+  }
+
+  .transport-dock {
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border-top: 1px solid var(--border);
+    padding: 12px 16px 14px;
+  }
+
+  .play-btn {
+    background: linear-gradient(135deg, #F46B8E 0%, #DC486E 52%, #EE9C68 100%);
+    box-shadow: 0 8px 24px rgba(244, 107, 142, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+  }
+
+  .workspace-tabs {
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
+    padding: 8px 12px 0;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 11px 14px;
+    font-size: 12.8px;
+    font-weight: 700;
+    border-radius: 12px 12px 0 0;
+    color: var(--ink-muted);
+    position: relative;
+  }
+  .tab-btn:hover {
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .tab-btn.active {
+    color: var(--ink);
+  }
+  .tab-btn.active .ico {
+    color: var(--accent);
+  }
+  .tab-btn.active::after {
+    content: '';
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: -1px;
+    height: 2.5px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent), var(--gold));
+    box-shadow: 0 0 12px rgba(244, 107, 142, 0.65);
+  }
+}
+
+/* 6. Cinematic Luxury Splash Loader (#vrm-loader) */
+.vrm-loader {
+  background: radial-gradient(circle at 50% 42%, rgba(36, 20, 44, 0.92), rgba(9, 7, 14, 0.96));
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  gap: 10px;
+}
+.loader-crest {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 224, 236, 0.12);
+  border-top-color: #F46B8E;
+  border-right-color: #ECC078;
+  animation: spinRing 1.1s cubic-bezier(0.55, 0.25, 0.45, 0.75) infinite;
+  box-shadow: 0 0 26px rgba(244, 107, 142, 0.32);
+}
+@keyframes spinRing {
+  to { transform: rotate(360deg); }
+}
+.loader-kanji {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  background: linear-gradient(135deg, #FFF5F8, #ECC078);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.loader-brand {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: #ECC078;
+}
+.loader-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 236, 242, 0.76);
+}
+
+/* 7. Luxury Collector's Edition Reader & Dramatic Atelier Exam Hero */
+body.luxe-dark .book-sheet {
+  background: linear-gradient(180deg, rgba(24, 19, 34, 0.92) 0%, rgba(18, 14, 27, 0.98) 100%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body.luxe-dark .book-header-card {
+  background: radial-gradient(120% 140% at 0% 0%, rgba(244, 107, 142, 0.16) 0%, rgba(236, 192, 120, 0.09) 48%, rgba(26, 20, 38, 0.92) 100%);
+  border: 1px solid rgba(255, 214, 228, 0.16);
+}
+body.luxe-dark .segment-item.active {
+  background: linear-gradient(90deg, rgba(244, 107, 142, 0.16), rgba(240, 163, 107, 0.06));
+  border-color: rgba(244, 107, 142, 0.42);
+}
+
+/* Dramatic Obsidian-Sakura-Gold Atelier Hero Banner (High-Contrast Luxury in BOTH Dark & Light Mode!) */
+.study-hero {
+  background:
+    radial-gradient(95% 120% at 92% 0%, rgba(236, 192, 120, 0.24) 0%, transparent 56%),
+    radial-gradient(90% 110% at 6% 100%, rgba(244, 107, 142, 0.28) 0%, transparent 58%),
+    linear-gradient(135deg, #181124 0%, #24152E 52%, #1D1225 100%);
+  border: 1px solid rgba(255, 216, 230, 0.18);
+  color: #FAF4EE;
+  box-shadow: 0 18px 44px rgba(10, 6, 18, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  padding: 24px 24px;
+}
+.study-hero .hero-kicker {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(236, 192, 120, 0.34);
+  color: #F3CA86;
+}
+.study-hero h2 {
+  color: #FFF9F5;
+  font-size: 28px;
+  letter-spacing: -0.01em;
+}
+.study-hero p {
+  color: rgba(248, 236, 240, 0.80);
+}
+.study-hero .btn-pill:not(.primary) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 224, 234, 0.20);
+  color: #FFF7F9;
+}
+.study-hero .btn-pill:not(.primary):hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(244, 107, 142, 0.48);
+}
+
+body.luxe-dark .exam-kpi {
+  background: linear-gradient(180deg, rgba(28, 22, 41, 0.92), rgba(20, 15, 30, 0.96));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+body.luxe-dark .study-card,
+body.luxe-dark .studio-section {
+  background: linear-gradient(180deg, rgba(25, 19, 37, 0.94) 0%, rgba(18, 14, 28, 0.98) 100%);
+  border: 1px solid var(--border);
+}
+body.luxe-dark .fc-face {
+  background: linear-gradient(160deg, #1E172E 0%, #140F20 100%);
+  border: 1.5px solid rgba(236, 192, 120, 0.24);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+body.luxe-dark .fc-back {
+  background: linear-gradient(155deg, #24162D 0%, #161022 100%);
+  border-color: rgba(244, 107, 142, 0.38);
+}
+body.luxe-dark .quiz-option.wrong {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #FDA4AF;
+}
+body.luxe-dark .chat-msg.hana {
+  background: linear-gradient(180deg, #1D172B, #171223);
+  border-color: var(--border);
+}
+body.luxe-dark .hana-poke-bubble {
+  background: rgba(24, 17, 34, 0.96);
+  color: #FFF6F4;
+  border-color: rgba(244, 107, 142, 0.65);
+}
+body.luxe-dark .hana-poke-bubble::after {
+  background: rgba(24, 17, 34, 0.96);
+  border-color: rgba(244, 107, 142, 0.65);
+}
+
+/* 8. Ultra-Premium Mobile Flagship Island Dock, Glass Sheets & Sculpted Controls */
+@media (max-width: 920px) {
+  .mobile-bottom-nav {
+    left: 12px;
+    right: 12px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    height: 64px;
+    padding: 6px 8px;
+    border-radius: 26px;
+    background: rgba(13, 10, 21, 0.86);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1px solid rgba(255, 224, 236, 0.15);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .mob-nav-btn {
+    color: rgba(245, 232, 238, 0.62);
+    border-radius: 19px;
+    gap: 3px;
+  }
+  .mob-nav-btn.active {
+    color: #FFF8FA;
+    background: linear-gradient(135deg, rgba(244, 107, 142, 0.28), rgba(236, 192, 120, 0.16));
+    box-shadow: inset 0 1px 0 rgba(255, 230, 238, 0.28);
+  }
+  .mob-nav-btn.active .mob-ico {
+    color: #FF8AA8;
+  }
+  .mob-ico {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mob-rail-btn .rail-ico {
+    width: 44px;
+    height: 44px;
+    background: rgba(14, 10, 22, 0.72);
+    border: 1px solid rgba(255, 226, 238, 0.18);
+    color: #FAF3F6;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .mob-rail-btn.active .rail-ico {
+    background: linear-gradient(135deg, rgba(244, 107, 142, 0.88), rgba(240, 163, 107, 0.82));
+    border-color: rgba(255, 230, 238, 0.48);
+    color: #fff;
+  }
+
+  .mob-play-capsule {
+    background: rgba(14, 10, 22, 0.78);
+    border: 1px solid rgba(255, 226, 238, 0.16);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .mob-ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FAF3F6;
+  }
+  .mob-play-main {
+    background: linear-gradient(135deg, #F46B8E 0%, #DF4B72 52%, #EE9C68 100%);
+    box-shadow: 0 8px 24px rgba(244, 107, 142, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+
+  .subtitle-box {
+    background: rgba(13, 10, 21, 0.76);
+    border: 1px solid rgba(255, 226, 238, 0.15);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
+  .workspace-column {
+    border-radius: 28px 28px 0 0;
+    background: color-mix(in srgb, var(--surface) 95%, transparent);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border-top: 1px solid rgba(255, 224, 236, 0.16);
+    box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.56);
+  }
+  .mob-sheet-bar {
+    background: transparent;
+  }
+  .mob-sheet-handle {
+    background: rgba(255, 226, 238, 0.24);
+  }
+  .mob-sheet-title {
+    font-family: var(--font-display);
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: 0.005em;
+  }
+  .fx-popover {
+    background: rgba(14, 10, 22, 0.95);
+    border-color: rgba(255, 224, 236, 0.18);
+  }
+  .chat-composer {
+    padding-bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+  .book-scroll,
+  .study-scroll,
+  .studio-scroll {
+    padding-bottom: calc(98px + env(safe-area-inset-bottom));
+  }
+}
+
+.study-hero-actions .btn-pill {
+  padding: 7.5px 13px;
+  font-size: 12.2px;
+}
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-soft);
+}
+.mic-btn:hover {
+  color: var(--ink);
+}
+
