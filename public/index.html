@@ -3,17 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#D94B6A" />
+  <meta name="theme-color" content="#120E1B" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
-  <title>Hana · Lectrice Anime 3D — Le Dieu du carnage (Yasmina Reza)</title>
+  <title>Hana Studio · Lectrice anime 3D pour lire et réviser</title>
+  <meta name="description" content="Hana, ta lectrice anime 3D, lit Le Dieu du carnage et tes PDF à voix haute, avec sous-titres synchronisés, fiches, flashcards et quiz pour réviser." />
+  <link rel="canonical" href="__ORIGIN__/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Hana Studio" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:title" content="Hana Studio · Lectrice anime 3D pour lire et réviser" />
+  <meta property="og:description" content="Hana, ta lectrice anime 3D, lit Le Dieu du carnage et tes PDF à voix haute, avec sous-titres synchronisés, fiches, flashcards et quiz pour réviser." />
+  <meta property="og:url" content="__ORIGIN__/" />
+  <meta property="og:image" content="__ORIGIN__/img/og-hana.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Hana, personnage anime 3D aux cheveux violets, dans une bibliothèque" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D94B6A'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Compagne anime 3D interactive dans une bibliothèque illustrée qui lit Le Dieu du carnage de Yasmina Reza et tes livres PDF avec une voix animée naturelle, sous-titres synchronisés, résumés d'examen et discussion vocale." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Dancing+Script:wght@600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=13" />
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/css/style.css?v=14" />
   <script type="importmap">
     {
       "imports": {
@@ -23,8 +34,17 @@
       }
     }
   </script>
+  <link rel="modulepreload" href="/vendor/three/three.core.js" />
+  <link rel="modulepreload" href="/vendor/three/three.module.js" />
+  <link rel="modulepreload" href="/vendor/three-vrm/three-vrm.module.min.js" />
+  <link rel="modulepreload" href="/js/vrm-stage.js?v=9" />
+  <link rel="modulepreload" href="/js/tts-player.js?v=13" />
 </head>
 <body class="luxe-dark">
+  <script>
+    try { if (localStorage.getItem('hana_ui_theme_v1') === 'light') document.body.className = 'luxe-light'; } catch (e) {}
+  </script>
+  <noscript><p class="noscript-note">Hana a besoin de JavaScript pour lire tes livres et s’animer en 3D. Active-le dans ton navigateur, puis recharge la page.</p></noscript>
   <div class="ambient-mesh" aria-hidden="true"></div>
 
   <header class="topbar">
@@ -49,29 +69,29 @@
     </div>
 
     <div class="topbar-actions">
-      <button id="btn-theme-toggle" class="btn-pill icon-only-pill" title="Basculer Mode Luxe Sombre / Mode Clair Éditorial" aria-label="Changer de thème">
+      <button id="btn-theme-toggle" class="btn-pill icon-only-pill" title="Passer du thème sombre au thème clair" aria-label="Changer de thème">
         <svg class="ico ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg class="ico ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
-      <button id="btn-fx-toggle" class="btn-pill" title="Style, effets visuels, heure &amp; signature">
+      <button id="btn-fx-toggle" aria-expanded="false" aria-controls="fx-popover" type="button" aria-label="Style, effets et signature" class="btn-pill" title="Style, effets visuels, heure &amp; signature">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
         <span>Style</span>
       </button>
-      <button id="btn-ambient" class="btn-pill" title="Choisir ta musique d’ambiance (4 pistes studio)">
+      <button id="btn-ambient" aria-expanded="false" aria-controls="music-popover" type="button" aria-label="Musique d’ambiance" class="btn-pill" title="Choisir une musique d’ambiance">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         <span id="btn-ambient-label">Musique</span>
       </button>
-      <button id="btn-cinema" class="btn-pill" title="Agrandir la scène anime 3D">
+      <button id="btn-cinema" type="button" aria-label="Mode cinéma" class="btn-pill" title="Agrandir la scène anime 3D">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
         <span>Cinéma</span>
       </button>
-      <button id="btn-phone-modal" class="btn-pill" title="Ouvrir sur ton téléphone ou iPad via QR Code">
+      <button id="btn-phone-modal" type="button" aria-label="Ouvrir sur mobile" class="btn-pill" title="Ouvrir sur ton téléphone ou iPad via QR Code">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>
         <span>Mobile</span>
       </button>
-      <button id="btn-quick-upload" class="btn-pill" title="Importer un livre PDF privé">
+      <button id="btn-quick-upload" type="button" aria-label="Importer un PDF" class="btn-pill" title="Importer un livre ou un cours en PDF">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6m-3 3h6"/></svg>
-        <span>+ PDF</span>
+        <span>Ajouter un PDF</span>
       </button>
       <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
@@ -88,7 +108,7 @@
         <div class="stage-sunbeams" id="stage-sunbeams" aria-hidden="true"></div>
         <div class="stage-aura" id="stage-aura" aria-hidden="true"></div>
         <div class="stage-vignette" aria-hidden="true"></div>
-        <canvas id="vrm-canvas"></canvas>
+        <canvas id="vrm-canvas" role="img" aria-label="Personnage 3D animé"></canvas>
         <div class="tap-fx-layer" id="tap-fx-layer" aria-hidden="true"></div>
         <div class="hana-poke-bubble" id="hana-poke-bubble" aria-live="polite"></div>
         <div class="live-voice-pill" id="live-voice-pill" aria-live="polite">
@@ -111,7 +131,7 @@
               <button class="hud-chip active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana" id="char-hana">Hana</button>
               <button class="hud-chip" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino" id="char-shino">Shino</button>
               <button class="hud-chip" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui" id="char-yui">Yui</button>
-              <label class="hud-chip vrm-upload-chip" for="vrm-file-input" title="Importer ton propre fichier .vrm">+ .VRM</label>
+              <label class="hud-chip vrm-upload-chip" for="vrm-file-input" title="Importer ton propre fichier .vrm">+ VRM</label>
               <input type="file" id="vrm-file-input" accept=".vrm" hidden />
             </div>
 
@@ -131,8 +151,8 @@
         <!-- Floating Effects, Character, Real-Time Sky & Personal Signature Studio -->
         <div class="fx-popover hidden" id="fx-popover" role="dialog" aria-label="Studio Style, Effets &amp; Signature">
           <div class="fx-pop-head">
-            <span>Style, Ambiance &amp; Signature</span>
-            <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer">✕</button>
+            <span>Style et ambiance</span>
+            <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer" aria-label="Fermer">✕</button>
           </div>
 
           <div class="fx-char-row" role="group" aria-label="Personnage &amp; Cadrage">
@@ -183,8 +203,8 @@
               <span>Thème de l’interface</span>
             </div>
             <div class="fx-char-row" style="grid-template-columns:1fr 1fr;" role="group" aria-label="Thème interface">
-              <button type="button" class="fx-style-btn active" data-ui-theme="dark" id="ui-theme-dark">Luxe Sombre</button>
-              <button type="button" class="fx-style-btn" data-ui-theme="light" id="ui-theme-light">Clair Éditorial</button>
+              <button type="button" class="fx-style-btn active" data-ui-theme="dark" id="ui-theme-dark">Sombre</button>
+              <button type="button" class="fx-style-btn" data-ui-theme="light" id="ui-theme-light">Clair</button>
             </div>
           </div>
 
@@ -204,10 +224,10 @@
         <!-- Floating Multi-Track Music Studio Popover (Desktop & Mobile!) -->
         <div class="fx-popover music-popover hidden" id="music-popover" role="dialog" aria-label="Studio Musical d’ambiance">
           <div class="fx-pop-head">
-            <span>Ambiance Musicale</span>
+            <span>Musique d’ambiance</span>
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="music-play-toggle" id="btn-music-play-toggle">▶ Lancer</button>
-              <button type="button" class="sub-mini-btn" id="btn-music-close" title="Fermer">✕</button>
+              <button type="button" class="sub-mini-btn" id="btn-music-close" title="Fermer" aria-label="Fermer">✕</button>
             </div>
           </div>
 
@@ -221,7 +241,7 @@
               <span id="val-music-vol" style="font-variant-numeric:tabular-nums;color:#FFD0DC;">52%</span>
             </div>
             <input type="range" id="slider-music-vol" class="fx-clock-range" min="0.10" max="0.90" step="0.02" value="0.52" aria-label="Volume de la musique d’ambiance" />
-            <div class="music-duck-note">Baisse automatiquement quand Hana lit ou te répond</div>
+            <div class="music-duck-note">Le volume baisse quand Hana parle</div>
           </div>
         </div>
 
@@ -239,7 +259,7 @@
           </button>
         </div>
 
-        <div class="mob-side-rail" id="mob-side-rail" aria-label="Actions rapides">
+        <div class="mob-side-rail" id="mob-side-rail" role="group" aria-label="Actions rapides">
           <button type="button" class="mob-rail-btn" id="mob-btn-lofi" title="Choisir la musique d’ambiance">
             <span class="rail-ico">
               <span class="lofi-note-ico"><svg class="ico-rail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
@@ -271,13 +291,13 @@
               </div>
               <div class="subtitle-controls">
                 <span class="mob-page-badge" id="mob-page-badge">p. 8</span>
-                <button class="sub-mini-btn" id="btn-sub-smaller" title="Réduire les sous-titres">A-</button>
-                <button class="sub-mini-btn" id="btn-sub-larger" title="Agrandir les sous-titres">A+</button>
-                <button class="sub-mini-btn" id="btn-sub-hide" title="Masquer les sous-titres">✕</button>
+                <button class="sub-mini-btn" id="btn-sub-smaller" type="button" aria-label="Réduire les sous-titres" title="Réduire les sous-titres">A-</button>
+                <button class="sub-mini-btn" id="btn-sub-larger" type="button" aria-label="Agrandir les sous-titres" title="Agrandir les sous-titres">A+</button>
+                <button class="sub-mini-btn" id="btn-sub-hide" type="button" aria-label="Masquer les sous-titres" title="Masquer les sous-titres">✕</button>
               </div>
             </div>
             <div class="subtitle-text" id="subtitle-text">
-              Coucou ! Appuie sur <strong>Lire</strong> ou parle-moi au <strong>micro</strong> ✨
+              Coucou ! Appuie sur <strong>Lire</strong> et je commence. Une question ? Va dans <strong>Parler</strong>.
             </div>
             <div class="mob-mini-progress">
               <input type="range" id="mob-scrubber" class="mob-scrubber" min="0" max="100" value="0" aria-label="Position dans le livre" />
@@ -330,8 +350,8 @@
 
           <div class="transport-extras">
             <button id="btn-speed-cycle" class="btn-pill" title="Changer la vitesse de lecture">1.0×</button>
-            <button id="btn-sub-toggle" class="btn-pill active" title="Afficher/Masquer les sous-titres">CC</button>
-            <button id="btn-open-voice" class="btn-pill" title="Personnaliser la voix">
+            <button id="btn-sub-toggle" type="button" aria-pressed="true" aria-label="Sous-titres" class="btn-pill active" title="Afficher/Masquer les sous-titres">CC</button>
+            <button id="btn-open-voice" class="btn-pill" aria-label="Voix" title="Personnaliser la voix">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
               <span>Voix</span>
             </button>
@@ -349,33 +369,33 @@
         <div class="mob-sheet-head-row">
           <span class="mob-sheet-title" id="mob-sheet-title">Livre en direct</span>
           <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-expand" title="Agrandir / Réduire le panneau">⤢</button>
-            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-close" title="Fermer et revenir à Hana plein écran">✕</button>
+            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-expand" aria-label="Agrandir ou réduire le panneau" title="Agrandir / Réduire le panneau">⤢</button>
+            <button type="button" class="mob-sheet-action" id="btn-mob-sheet-close" aria-label="Fermer le panneau" title="Fermer et revenir à Hana plein écran">✕</button>
           </div>
         </div>
       </div>
 
-      <nav class="workspace-tabs" role="tablist">
-        <button class="tab-btn active" role="tab" data-tab="reader" id="tab-reader">
+      <div class="workspace-tabs" role="tablist" aria-label="Espace de travail">
+        <button class="tab-btn active" role="tab" type="button" data-tab="reader" id="tab-reader" aria-controls="panel-reader" aria-selected="true" tabindex="0">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
           <span>Livre en direct</span>
         </button>
-        <button class="tab-btn" role="tab" data-tab="study" id="tab-study">
+        <button class="tab-btn" role="tab" type="button" data-tab="study" id="tab-study" aria-controls="panel-study" aria-selected="false" tabindex="-1">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
           <span>Résumé &amp; Examens</span>
         </button>
-        <button class="tab-btn" role="tab" data-tab="chat" id="tab-chat">
+        <button class="tab-btn" role="tab" type="button" data-tab="chat" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <span>Parler à Hana</span>
         </button>
-        <button class="tab-btn" role="tab" data-tab="studio" id="tab-studio">
+        <button class="tab-btn" role="tab" type="button" data-tab="studio" id="tab-studio" aria-controls="panel-studio" aria-selected="false" tabindex="-1">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></svg>
           <span>Voix &amp; Livres</span>
         </button>
-      </nav>
+      </div>
 
       <!-- TAB 1: LIVE SYNCHRONIZED BOOK -->
-      <div class="tab-panel active" id="panel-reader">
+      <div class="tab-panel active" id="panel-reader" role="tabpanel" aria-labelledby="tab-reader">
         <div class="reader-toolbar">
           <div class="segmented" role="group" aria-label="Mode d'affichage du livre">
             <button class="seg-btn active" data-view="text" id="view-text">Texte synchronisé</button>
@@ -383,15 +403,16 @@
             <button class="seg-btn" data-view="pdf" id="view-pdf">Page PDF réelle</button>
           </div>
 
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="reader-tools">
             <select id="phase-jump-select" class="phase-select" aria-label="Aller à un moment clé"></select>
-            <input type="search" id="book-search-input" class="search-input" placeholder="Chercher un mot, citation…" aria-label="Rechercher dans le livre" />
-            <button id="btn-autoscroll" class="btn-pill active" title="Suivi automatique de la lecture">Suivre</button>
+            <input type="search" id="book-search-input" class="search-input" placeholder="Rechercher…" aria-label="Rechercher dans le livre" />
+            <button type="button" id="btn-autoscroll" class="btn-pill active" aria-pressed="true" title="Faire défiler le texte avec la lecture">Suivre</button>
           </div>
+          <div class="search-status" id="search-status" role="status"></div>
         </div>
 
         <div class="reader-body">
-          <div class="book-scroll" id="book-scroll">
+          <div class="book-scroll" id="book-scroll" tabindex="0" role="region" aria-label="Texte du livre">
             <article class="book-sheet" id="book-content">
               <p style="color:var(--ink-muted);">Chargement du livre…</p>
             </article>
@@ -401,52 +422,52 @@
             <div class="pdf-header">
               <span id="pdf-page-title">Page originale du livre</span>
               <div style="display:flex;gap:4px;">
-                <button id="btn-pdf-prev" class="sub-mini-btn" style="background:var(--surface-soft);color:var(--ink);">◀</button>
-                <button id="btn-pdf-next" class="sub-mini-btn" style="background:var(--surface-soft);color:var(--ink);">▶</button>
+                <button id="btn-pdf-prev" class="sub-mini-btn" aria-label="Page précédente du PDF" style="background:var(--surface-soft);color:var(--ink);">◀</button>
+                <button id="btn-pdf-next" class="sub-mini-btn" aria-label="Page suivante du PDF" style="background:var(--surface-soft);color:var(--ink);">▶</button>
               </div>
             </div>
             <div class="pdf-canvas-scroll" id="pdf-canvas-scroll">
-              <img id="pdf-page-img" class="pdf-page-img" alt="Page scannée du livre" />
-              <div id="pdf-caption" style="font-size:12px;color:var(--ink-muted);">Synchronisé automatiquement avec la lecture d’Hana</div>
+              <img id="pdf-page-img" class="pdf-page-img" alt="Page du PDF original" decoding="async" />
+              <div id="pdf-caption" style="font-size:12px;color:var(--ink-muted);">La page suit la lecture de Hana</div>
             </div>
           </aside>
         </div>
       </div>
 
       <!-- TAB 2: ULTRA-SIMPLE EXAM SUMMARIES & QUIZ -->
-      <div class="tab-panel" id="panel-study">
+      <div class="tab-panel" id="panel-study" role="tabpanel" aria-labelledby="tab-study">
         <div class="study-subnav" id="study-subnav">
-          <button class="subpill active" data-section="overview">Résumé 60s</button>
+          <button class="subpill active" data-section="overview">L’essentiel</button>
           <button class="subpill" data-section="flashcards">Flashcards</button>
-          <button class="subpill" data-section="phases">Les 5 Phases</button>
+          <button class="subpill" data-section="phases" id="subpill-phases">Les phases</button>
           <button class="subpill" data-section="characters">Personnages</button>
           <button class="subpill" data-section="symbols">Thèmes &amp; Symboles</button>
           <button class="subpill" data-section="quotes">Citations</button>
           <button class="subpill" data-section="essays">Dissertations</button>
-          <button class="subpill" data-section="quiz">Quiz Examen</button>
+          <button class="subpill" data-section="quiz">Quiz</button>
         </div>
         <div class="study-scroll" id="study-content"></div>
       </div>
 
       <!-- TAB 3: TALK TO HANA (VOICE + TEXT Q&A) -->
-      <div class="tab-panel" id="panel-chat">
+      <div class="tab-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
         <div class="chat-wrap">
-          <div class="chat-messages" id="chat-messages"></div>
+          <div class="chat-messages" id="chat-messages" role="log" aria-label="Discussion avec Hana" tabindex="0"></div>
           <div class="chat-suggestions" id="chat-suggestions"></div>
           <form class="chat-composer" id="chat-form">
             <button type="button" id="btn-mic" class="mic-btn" title="Parler à Hana au micro" aria-label="Micro"><svg class="ico-ctrl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
-            <input type="text" id="chat-input" class="chat-input" placeholder="Écris à Hana…" autocomplete="off" enterkeyhint="send" />
+            <input type="text" id="chat-input" class="chat-input" aria-label="Ton message à Hana" maxlength="600" placeholder="Écris à Hana…" autocomplete="off" enterkeyhint="send" />
             <button type="submit" id="btn-chat-send" class="btn-pill primary" style="padding:10px 18px;">Envoyer</button>
           </form>
         </div>
       </div>
 
       <!-- TAB 4: VOICE STUDIO & PDF BOOK LIBRARY -->
-      <div class="tab-panel" id="panel-studio">
+      <div class="tab-panel" id="panel-studio" role="tabpanel" aria-labelledby="tab-studio">
         <div class="studio-scroll">
           <section class="studio-section">
-            <h3>Voix Anime HD · Style Itsuki Nakano</h3>
-            <p class="muted">Nouveau moteur <strong>Anime Analogique HD</strong> : voix douce, aiguë et ultra-mignonne façon héroïne d’anime VF sans aucun effet robotique. Choisis le preset <strong>Itsuki</strong> (par défaut), <strong>Yui Super Aiguë</strong> ou ajuste la hauteur juste en dessous !</p>
+            <h2>La voix de Hana</h2>
+            <p class="muted">Choisis une voix, puis règle sa vitesse et sa hauteur. Tes réglages sont conservés sur cet appareil.</p>
 
             <div class="voice-grid" id="voice-grid"></div>
 
@@ -461,8 +482,8 @@
 
               <div class="slider-field">
                 <label for="slider-pitch">
-                  <span>Hauteur (Aiguë / Mignonne)</span>
-                  <span id="val-pitch">Style Itsuki</span>
+                  <span>Hauteur</span>
+                  <span id="val-pitch">Normale</span>
                 </label>
                 <input type="range" id="slider-pitch" min="-4" max="6" step="1" value="0" />
               </div>
@@ -479,41 +500,41 @@
             <div class="toggle-row">
               <label class="toggle-label">
                 <input type="checkbox" id="chk-prosody" checked />
-                <span>Rythme expressif (! / ?)</span>
+                <span>Ton expressif</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-warmth" checked />
-                <span>Chaleur Studio EQ</span>
+                <span>Son plus chaud</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-cast-mode" />
-                <span>Mode Théâtre 4 acteurs</span>
+                <span>Une voix par personnage</span>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="chk-stage-dir" checked />
                 <span>Lire les didascalies</span>
               </label>
-              <button id="btn-test-voice" class="btn-pill primary" style="margin-left:auto;">🔊 Tester la voix</button>
+              <button id="btn-test-voice" class="btn-pill primary" style="margin-left:auto;">Écouter un essai</button>
             </div>
 
             <details style="margin-top:16px;padding:12px 14px;border-radius:14px;background:var(--surface-soft);border:1px solid var(--border);">
-              <summary style="cursor:pointer;font-weight:800;font-size:13px;color:var(--accent);">🌟 Mode Doublage Studio Ultra-Anime (Optionnel : ElevenLabs gratuit / OpenAI)</summary>
-              <p style="font-size:12px;color:var(--ink-muted);margin:8px 0 12px;">Si tu veux une vraie comédienne d’anime niveau Netflix/Crunchyroll, crée une clé gratuite sur <strong>elevenlabs.io</strong> (10 000 caractères/mois offerts) ou utilise une clé OpenAI (<code>gpt-4o-mini-tts</code>). La clé reste enregistrée uniquement dans ton navigateur.</p>
+              <summary style="cursor:pointer;font-weight:800;font-size:13px;color:var(--accent);">Utiliser une voix ElevenLabs ou OpenAI (facultatif)</summary>
+              <p style="font-size:12px;color:var(--ink-muted);margin:8px 0 12px;">Si tu as une clé ElevenLabs ou OpenAI, Hana peut utiliser leurs voix. La clé est gardée dans ce navigateur et transmise au serveur de Hana à chaque lecture, uniquement pour générer l’audio. L’usage est facturé sur ton compte.</p>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;align-items:end;">
                 <div>
                   <label for="pro-provider" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Moteur</label>
                   <select id="pro-provider" class="phase-select" style="width:100%;max-width:none;">
-                    <option value="edge">Gratuit intégré (Voix Anime Temps Réel HD)</option>
-                    <option value="elevenlabs">ElevenLabs (Flash v2.5 · Ultra-Humain)</option>
-                    <option value="openai">OpenAI (gpt-4o-mini-tts · Acting Anime VF)</option>
+                    <option value="edge">Voix intégrées (gratuit)</option>
+                    <option value="elevenlabs">ElevenLabs</option>
+                    <option value="openai">OpenAI</option>
                   </select>
                 </div>
                 <div>
-                  <label for="pro-apikey" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Clé API (locale)</label>
-                  <input type="password" id="pro-apikey" class="search-input" style="width:100%;" placeholder="sk_... ou xi-api-key..." />
+                  <label for="pro-apikey" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Clé API</label>
+                  <input type="password" id="pro-apikey" autocomplete="off" class="search-input" style="width:100%;" placeholder="sk_... ou xi-api-key..." />
                 </div>
                 <div>
-                  <label for="pro-voiceid" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Voice ID (optionnel)</label>
+                  <label for="pro-voiceid" style="display:block;font-size:11.5px;font-weight:700;margin-bottom:4px;">Identifiant de voix (facultatif)</label>
                   <input type="text" id="pro-voiceid" class="search-input" style="width:100%;" placeholder="ex: EXAVITQu4vr4xnSDxMaL ou coral" />
                 </div>
                 <div>
@@ -524,15 +545,16 @@
           </section>
 
           <section class="studio-section">
-            <h3>📚 Mes livres PDF privés</h3>
-            <p class="muted">Ajoute tes propres livres ou cours en PDF : ils restent <strong>100 % privés sur ton appareil</strong> (personne d’autre ne les voit) et restent <strong>sauvegardés même quand tu quittes la page</strong> !</p>
+            <h2>Mes livres PDF</h2>
+            <p class="muted">Ajoute un livre ou un cours. Le serveur de Hana lit le PDF pour en extraire le texte et en garde une copie liée à cet appareil ; elle n’apparaît pas chez les autres visiteurs. Une autre copie reste dans ce navigateur pour retrouver ton livre plus tard.</p>
 
-            <div class="dropzone" id="pdf-dropzone">
-              <input type="file" id="pdf-upload-input" accept="application/pdf,.pdf" hidden />
+            <div class="dropzone" id="pdf-dropzone" role="button" tabindex="0" aria-describedby="upload-status">
+              <input type="file" id="pdf-upload-input" tabindex="-1" aria-label="Fichier PDF" accept="application/pdf,.pdf" hidden />
               <div style="font-size:28px;margin-bottom:6px;">📖</div>
-              <div style="font-weight:800;margin-bottom:4px;">Glisse un PDF ici ou clique pour choisir un livre</div>
-              <div id="upload-status" style="font-size:12px;color:var(--ink-muted);">Formats acceptés : PDF texte ou PDF scanné (jusqu’à 35 Mo)</div>
+              <div style="font-weight:800;margin-bottom:4px;">Glisse un PDF ici ou clique pour le choisir</div>
+              <div style="font-size:12px;color:var(--ink-muted);">PDF texte ou scanné, 35 Mo maximum</div>
             </div>
+            <div class="upload-status" id="upload-status" role="status"></div>
 
             <div class="book-list" id="book-list"></div>
           </section>
@@ -569,25 +591,25 @@
   <div class="modal-backdrop hidden" id="phone-modal" role="dialog" aria-modal="true" aria-labelledby="phone-modal-title">
     <div class="modal-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-        <h3 id="phone-modal-title" style="margin:0;font-size:17px;font-weight:800;">Ouvrir sur Téléphone / iPad</h3>
-        <button type="button" class="btn-pill" id="btn-close-phone-modal" style="padding:4px 10px;">✕</button>
+        <h2 id="phone-modal-title" style="margin:0;font-size:17px;font-weight:800;">Ouvrir sur ton téléphone</h2>
+        <button type="button" class="btn-pill" id="btn-close-phone-modal" aria-label="Fermer" style="padding:4px 10px;">✕</button>
       </div>
       <p style="margin:6px 0 10px;font-size:12.5px;color:var(--ink-soft);">
-        Scanne ce QR Code avec la caméra de ton téléphone ou iPad (sur le <strong>même Wi-Fi</strong> que ton PC) :
+        Scanne ce code avec l’appareil photo.<span class="local-only"> Ton téléphone doit être sur le <strong>même Wi-Fi</strong> que cet ordinateur.</span>
       </p>
 
-      <div class="qr-frame" id="qr-frame" aria-label="QR Code d’accès mobile">
+      <div class="qr-frame" id="qr-frame" role="img" aria-label="QR code vers cette page">
         <div class="spinner"></div>
       </div>
 
       <div class="lan-url-box">
-        <span id="lan-url-text">Détection de l’adresse Wi-Fi…</span>
+        <span id="lan-url-text">Préparation de l’adresse…</span>
         <button type="button" class="btn-pill primary" id="btn-copy-lan" style="padding:5px 11px;font-size:11.5px;">Copier</button>
       </div>
 
       <div style="text-align:left;font-size:12px;color:var(--ink-soft);background:var(--surface-soft);padding:11px 13px;border-radius:13px;border:1px solid var(--border);line-height:1.55;">
-        <div><strong>1. Sur ton PC</strong> : lance avec <code>--host 0.0.0.0 --port 8000</code></div>
-        <div><strong>2. Comme une vraie appli</strong> : sur Safari (iPhone/iPad) → <strong>Partager → Sur l’écran d’accueil</strong> (ou Chrome → <strong>Installer l’application</strong>) ✨</div>
+        <div class="local-only"><strong>Sur ton ordinateur</strong> : lance le serveur avec <code>--host 0.0.0.0 --port 8000</code></div>
+        <div><strong>Pour l’installer</strong> : dans Safari, Partager puis « Sur l’écran d’accueil ». Dans Chrome, « Installer l’application ».</div>
       </div>
     </div>
   </div>
@@ -595,6 +617,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=13"></script>
+  <script type="module" src="/js/app.js?v=14"></script>
 </body>
 </html>

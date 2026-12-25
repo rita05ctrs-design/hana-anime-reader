@@ -1,5 +1,5 @@
-import { AnimeVRMStage } from './vrm-stage.js?v=8';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio, MUSIC_TRACKS } from './tts-player.js?v=12';
+import { AnimeVRMStage } from './vrm-stage.js?v=9';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio, MUSIC_TRACKS } from './tts-player.js?v=13';
 
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
@@ -10,9 +10,11 @@ const POKE_SCOLD_LINES = [
   { bubble: 'Hmph ! Concentre-toi, sinon je t’interroge ! 💢✨', voice: 'Hmph ! Concentre-toi un peu, sinon je t’interroge tout de suite !' },
 ];
 
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const DEFAULT_FX = {
-  petals: true,
-  sparkles: true,
+  petals: !REDUCED_MOTION,
+  sparkles: !REDUCED_MOTION,
   snow: false,
   sunbeams: true,
   aura: true,
@@ -94,8 +96,10 @@ const PrivateBookVault = (() => {
         const tx = db.transaction(STORE, mode);
         const store = tx.objectStore(STORE);
         const req = fn(store);
-        req.onsuccess = () => resolve(req.result ?? true);
-        req.onerror = () => resolve(null);
+        // Wait for the commit: a full disk only fails the transaction, not the request
+        tx.oncomplete = () => resolve(req.result ?? (mode === 'readwrite' ? true : null));
+        tx.onerror = () => resolve(null);
+        tx.onabort = () => resolve(null);
       } catch {
         resolve(null);
       }
@@ -278,7 +282,20 @@ function setStatus(label, mode = 'idle') {
 }
 
 // ===== 3D Anime Stage =====
-const stage = new AnimeVRMStage($('vrm-canvas'), {
+// The book, voice and study tools must keep working on devices without WebGL
+function createStage(canvas, opts) {
+  try {
+    return new AnimeVRMStage(canvas, opts);
+  } catch (err) {
+    console.warn('3D indisponible :', err);
+    $('vrm-loader').classList.add('hidden');
+    document.body.classList.add('no-3d');
+    showToast('La 3D n’est pas disponible ici, mais la lecture et les révisions fonctionnent.', 5000);
+    return new Proxy({}, { get: () => () => {} });
+  }
+}
+
+const stage = createStage($('vrm-canvas'), {
   onLoadStart: () => {
     $('vrm-loader').classList.remove('hidden');
     $('vrm-loader-text').textContent = `Chargement de ${state.charName} en 3D…`;
@@ -291,7 +308,6 @@ const stage = new AnimeVRMStage($('vrm-canvas'), {
     if (!tts.playing) {
       $('subtitle-speaker').textContent = `${state.charName.toUpperCase()} · PRÊTE`;
     }
-    showToast(`${state.charName} est prête !`);
   },
   onLoadError: (err) => {
     $('vrm-loader').classList.add('hidden');
@@ -472,7 +488,7 @@ async function deletePrivateBook(bookId) {
     const fallback = state.books[0]?.id || 'le-dieu-du-carnage';
     await openBook(fallback);
   }
-  showToast('PDF personnel supprimé de ta bibliothèque 🗑️');
+  showToast('PDF supprimé de ta bibliothèque');
 }
 
 function renderBookSelectors() {
@@ -496,7 +512,7 @@ function renderBookSelectors() {
         <button class="btn-pill ${state.book && state.book.id === b.id ? 'primary' : ''}" data-open-book="${escapeHtml(b.id)}">
           ${state.book && state.book.id === b.id ? 'Ouvert' : 'Ouvrir'}
         </button>
-        ${b.is_private ? `<button type="button" class="btn-del-book" data-del-book="${escapeHtml(b.id)}" title="Supprimer ce PDF privé">🗑️</button>` : ''}
+        ${b.is_private ? `<button type="button" class="btn-del-book" data-del-book="${escapeHtml(b.id)}" title="Supprimer ce PDF" aria-label="Supprimer « ${escapeHtml(b.title)} »">🗑️</button>` : ''}
       </div>
     </div>
   `).join('');
@@ -507,12 +523,18 @@ function renderBookSelectors() {
   list.querySelectorAll('[data-del-book]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      deletePrivateBook(btn.dataset.delBook);
+      const title = state.books.find((b) => b.id === btn.dataset.delBook)?.title || 'ce PDF';
+      if (window.confirm(`Supprimer « ${title} » ? Le PDF et ta progression seront effacés définitivement.`)) {
+        deletePrivateBook(btn.dataset.delBook);
+      }
     });
   });
 }
 
+let _openBookToken = 0;
+
 async function openBook(bookId) {
+  const token = ++_openBookToken;
   stopAllSpeech();
   let loadedBook = null;
   let restoredFromVault = false;
@@ -543,10 +565,14 @@ async function openBook(bookId) {
     }
   }
 
+  if (token !== _openBookToken) return; // another book was picked meanwhile
+
   if (!loadedBook) {
     showToast('Impossible de charger ce livre.');
     if (bookId !== 'le-dieu-du-carnage') {
       await openBook('le-dieu-du-carnage');
+    } else {
+      renderLoadError();
     }
     return;
   }
@@ -565,6 +591,11 @@ async function openBook(bookId) {
     localStorage.setItem('hana_last_book_id', state.book.id);
   } catch {}
 
+  document.title = `${state.book.title} · Hana Studio`;
+  $('book-search-input').value = '';
+  const phaseCount = state.book.study?.phases?.length || 0;
+  $('subpill-phases').textContent = phaseCount ? `Les ${phaseCount} phases` : 'Les phases';
+  updatePdfAvailability();
   $('active-book-subtitle').textContent = `${state.book.title}${state.book.author ? ' · ' + state.book.author : ''}`;
   $('book-select').value = state.book.id;
   renderBookSelectors();
@@ -573,11 +604,68 @@ async function openBook(bookId) {
   renderStudySection();
   initChatWelcome();
   updateProgressUI(savedIdx);
+  updatePlayButtonUI();
+  if (savedIdx > 0) scrollToSegment(savedIdx, 'auto');
   if (!restoredFromVault) {
     syncPdfToSegment(savedIdx);
   }
   // Pre-warm next 5 passages from current reading spot into browser RAM for instant 0ms Play!
   setTimeout(() => prefetchAhead(savedIdx - 1, 5), 600);
+}
+
+function renderLoadError() {
+  $('book-content').innerHTML = `
+    <div class="load-error">
+      <h2>Le livre n’a pas pu être chargé</h2>
+      <p>Le serveur de Hana ne répond pas. Il se met parfois en veille : attends une minute, puis réessaie.</p>
+      <button type="button" class="btn-pill primary" id="btn-retry-load">Réessayer</button>
+    </div>
+  `;
+  $('btn-retry-load').addEventListener('click', () => {
+    $('book-content').innerHTML = '<p style="color:var(--ink-muted);">Chargement du livre…</p>';
+    loadLibrary();
+  });
+}
+
+function updatePdfAvailability() {
+  const hasPdf = !!state.book?.has_pdf;
+  for (const id of ['view-split', 'view-pdf']) {
+    $(id).disabled = !hasPdf;
+    $(id).title = hasPdf ? '' : 'Pas de PDF original pour ce livre';
+  }
+  if (!hasPdf && state.viewMode !== 'text') setReaderView('text');
+}
+
+// Scrolls only the reading pane (scrollIntoView would also shift the off-screen mobile sheet)
+function scrollToSegment(idx, behavior = 'smooth') {
+  const pane = $('book-scroll');
+  const el = $(`seg-${idx}`);
+  if (!pane || !el) return;
+  const go = (b) => {
+    const p = pane.getBoundingClientRect();
+    const e = el.getBoundingClientRect();
+    const offset = Math.max(12, (p.height - e.height) / 2);
+    pane.scrollTo({ top: pane.scrollTop + e.top - p.top - offset, behavior: b });
+  };
+  if (behavior === 'auto' || REDUCED_MOTION) {
+    go('instant');
+    // Row heights are estimates until rendered (content-visibility): settle once laid out
+    requestAnimationFrame(() => requestAnimationFrame(() => go('instant')));
+  } else {
+    go('smooth');
+  }
+}
+
+function markMatches(text, q) {
+  if (!q) return escapeHtml(text);
+  const low = text.toLowerCase();
+  let out = '';
+  let from = 0;
+  for (let at = low.indexOf(q); at !== -1; at = low.indexOf(q, from)) {
+    out += `${escapeHtml(text.slice(from, at))}<mark>${escapeHtml(text.slice(at, at + q.length))}</mark>`;
+    from = at + q.length;
+  }
+  return out + escapeHtml(text.slice(from));
 }
 
 function renderBookSegments(filterQuery = '') {
@@ -589,14 +677,15 @@ function renderBookSegments(filterQuery = '') {
 
   const q = filterQuery.trim().toLowerCase();
   let lastPage = null;
+  let matchCount = 0;
   const htmlParts = [];
 
   const showCoverSig = state.fx.signature && (state.signature.text || '').trim().length > 0;
   htmlParts.push(`
     <header class="book-cover-banner">
-      <div class="book-cover-kicker">Lecture synchronisée en temps réel · ${state.book.segments.length} répliques</div>
+      <div class="book-cover-kicker">${state.book.segments.length} ${state.book.id === 'le-dieu-du-carnage' ? 'répliques' : 'passages'}</div>
       <h2 class="book-cover-title">${escapeHtml(state.book.title)}</h2>
-      <div class="book-cover-meta">${escapeHtml(state.book.author || '')} · Clique sur n’importe quelle réplique pour que ${escapeHtml(state.charName)} lise ici</div>
+      <div class="book-cover-meta">${escapeHtml(state.book.author || '')} · Choisis un passage : ${escapeHtml(state.charName)} lit à partir de là</div>
       <div class="book-cover-sig" id="book-cover-sig" style="${showCoverSig ? '' : 'display:none;'}">${escapeHtml((state.signature.text || '').trim())}</div>
     </header>
   `);
@@ -605,6 +694,7 @@ function renderBookSegments(filterQuery = '') {
     if (q && !seg.text.toLowerCase().includes(q) && !(seg.speaker || '').toLowerCase().includes(q)) {
       return;
     }
+    matchCount++;
 
     if (seg.page !== lastPage) {
       lastPage = seg.page;
@@ -624,9 +714,9 @@ function renderBookSegments(filterQuery = '') {
       <div class="segment-item ${isStage ? 'stage-dir' : ''} ${idx === state.currentIndex ? 'active' : ''}" data-idx="${idx}" id="seg-${idx}">
         <div class="segment-header">
           <div>${speakerBadge}</div>
-          <span class="segment-page-tag">p. ${seg.page} · ▶ Lire ici</span>
+          <button type="button" class="segment-page-tag" tabindex="${idx === state.currentIndex ? 0 : -1}">p. ${seg.page} · Lire ici</button>
         </div>
-        <div class="segment-text" id="seg-text-${idx}">${escapeHtml(seg.text)}</div>
+        <div class="segment-text" id="seg-text-${idx}">${markMatches(seg.text, q)}</div>
         ${footnotesHtml}
       </div>
     `);
@@ -637,13 +727,7 @@ function renderBookSegments(filterQuery = '') {
   }
 
   container.innerHTML = htmlParts.join('');
-
-  container.querySelectorAll('.segment-item').forEach((el) => {
-    el.addEventListener('click', () => {
-      const idx = Number(el.dataset.idx);
-      startReadingFrom(idx);
-    });
-  });
+  $('search-status').textContent = q ? `${matchCount} passage${matchCount > 1 ? 's' : ''}` : '';
 }
 
 function renderPhaseJump() {
@@ -663,6 +747,7 @@ function highlightActiveSegment(idx, words) {
     if (prevSeg && prevTextEl) {
       prevTextEl.textContent = prevSeg.text;
     }
+    el.querySelector('.segment-page-tag')?.setAttribute('tabindex', '-1');
   });
 
   _bookSpans = [];
@@ -672,6 +757,7 @@ function highlightActiveSegment(idx, words) {
   const el = $(`seg-${idx}`);
   if (!el) return;
   el.classList.add('active');
+  el.querySelector('.segment-page-tag')?.setAttribute('tabindex', '0');
 
   // Wrap tokens for word-by-word highlight inside the book itself!
   const seg = state.book.segments[idx];
@@ -688,7 +774,7 @@ function highlightActiveSegment(idx, words) {
   }
 
   if (state.autoScroll) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    scrollToSegment(idx);
   }
 }
 
@@ -797,18 +883,22 @@ function prefetchAhead(fromIdx, count = 5) {
   }
 }
 
-function startReadingFrom(idx) {
+function startReadingFrom(idx, step = 1) {
   if (!state.book || !state.book.segments?.length) return;
   const total = state.book.segments.length;
   let targetIdx = Math.max(0, Math.min(total - 1, idx));
 
   // Skip stage directions if user disabled them
-  while (targetIdx < total && !getSpeakableText(state.book.segments[targetIdx])) {
-    targetIdx++;
+  while (targetIdx >= 0 && targetIdx < total && !getSpeakableText(state.book.segments[targetIdx])) {
+    targetIdx += step;
+  }
+  if (targetIdx < 0) {
+    startReadingFrom(0);
+    return;
   }
   if (targetIdx >= total) {
     stopAllSpeech();
-    showToast('Fin du livre atteinte ! Bravo 🎉');
+    showToast('Tu as terminé le livre. Bravo !');
     return;
   }
 
@@ -837,6 +927,10 @@ function startReadingFrom(idx) {
   updatePlayButtonUI();
 
   prefetchAhead(targetIdx);
+}
+
+function readPrevious() {
+  startReadingFrom(Math.max(0, state.currentIndex - 1), -1);
 }
 
 function advanceBookReading() {
@@ -896,26 +990,15 @@ function togglePlayPause() {
   startReadingFrom(state.currentIndex);
 }
 
+const ICON_PLAY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5Z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>';
+
 function updatePlayButtonUI() {
-  const icon = $('play-icon');
-  const label = $('play-label');
-  const mobIcon = $('mob-play-icon');
-  const mobLabel = $('mob-play-label');
-  if (tts.playing && !tts.paused) {
-    icon.textContent = '⏸';
-    label.textContent = 'Pause';
-    if (mobIcon) mobIcon.textContent = '⏸';
-    if (mobLabel) mobLabel.textContent = 'Pause';
-  } else if (tts.paused) {
-    icon.textContent = '▶';
-    label.textContent = 'Reprendre';
-    if (mobIcon) mobIcon.textContent = '▶';
-    if (mobLabel) mobLabel.textContent = 'Suite';
-  } else {
-    icon.textContent = '▶';
-    label.textContent = 'Lire le livre';
-    if (mobIcon) mobIcon.textContent = '▶';
-    if (mobLabel) mobLabel.textContent = 'Lire';
+  const isPlaying = tts.playing && !tts.paused;
+  const started = tts.paused || state.currentIndex > 0;
+  for (const [prefix, idle] of [['', 'Lire le livre'], ['mob-', 'Lire']]) {
+    $(`${prefix}play-icon`).innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
+    $(`${prefix}play-label`).textContent = isPlaying ? 'Pause' : (started ? 'Reprendre' : idle);
   }
 }
 
@@ -995,6 +1078,9 @@ async function copyTextToClipboard(text, successMsg = 'Copié dans le presse-pap
   }
 }
 
+// Source bullets already start with "1. ": the list adds its own numbers
+const stripNumber = (text) => String(text).replace(/^\d+[.)]\s*/, '');
+
 function buildExamCheatSheetText(book) {
   const s = book?.study || {};
   const ov = s.overview || {};
@@ -1008,10 +1094,10 @@ function buildExamCheatSheetText(book) {
     ...(ov.facts || []).map((f) => `• ${f}`),
     '',
     '▶ DÉROULEMENT ESSENTIEL :',
-    ...(ov.bullets || []).map((b, i) => `${i + 1}. ${b}`),
+    ...(ov.bullets || []).map((b, i) => `${i + 1}. ${stripNumber(b)}`),
   ];
   if (ov.exam_tip) {
-    lines.push('', '▶ THÈSE / ASTUCE 20/20 :', ov.exam_tip);
+    lines.push('', '▶ THÈSE À DÉFENDRE :', ov.exam_tip);
   }
   if ((s.quotes || []).length) {
     lines.push('', '▶ CITATIONS CLÉS :');
@@ -1076,7 +1162,17 @@ function selectStudySubSection(section) {
   document.querySelectorAll('.subpill').forEach((p) => {
     p.classList.toggle('active', p.dataset.section === section);
   });
+  revealActiveSubpill();
   renderStudySection();
+  $('study-content').scrollTop = 0;
+}
+
+function revealActiveSubpill() {
+  const nav = $('study-subnav');
+  const pill = nav.querySelector('.subpill.active');
+  if (!pill) return;
+  const left = pill.offsetLeft - nav.offsetLeft - (nav.clientWidth - pill.offsetWidth) / 2;
+  nav.scrollTo({ left, behavior: REDUCED_MOTION ? 'instant' : 'smooth' });
 }
 
 function renderStudySection() {
@@ -1100,15 +1196,15 @@ function renderStudySection() {
     container.innerHTML = `
       <div class="study-hero">
         <div class="study-hero-copy">
-          <span class="hero-kicker">✦ STUDIO RÉVISION · ${escapeHtml(state.book.title)}</span>
-          <h2>L’essentiel pour viser 20/20</h2>
+          <span class="hero-kicker">${escapeHtml(state.book.title)}</span>
+          <h2>L’essentiel à savoir</h2>
           <p>${escapeHtml(ov.pitch || '')}</p>
         </div>
         <div class="study-hero-actions">
           <button class="btn-pill primary" id="btn-hero-summary"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg><span>Écouter le résumé</span></button>
           <button class="btn-pill" id="btn-hero-flashcards"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 3h11a2 2 0 0 1 2 2v11"/></svg><span>Flashcards (${masteredCount}/${allCards.length})</span></button>
           <button class="btn-pill" id="btn-hero-quiz"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><span>Quiz</span></button>
-          <button class="btn-pill" id="btn-hero-copy"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copier</span></button>
+          <button class="btn-pill" id="btn-hero-copy"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copier la fiche</span></button>
         </div>
       </div>
 
@@ -1127,7 +1223,7 @@ function renderStudySection() {
         </div>
         <div class="exam-kpi">
           <span class="kpi-val">${bestQuizStr}</span>
-          <span class="kpi-lbl">Record Quiz</span>
+          <span class="kpi-lbl">Meilleur quiz</span>
         </div>
       </div>
 
@@ -1135,8 +1231,8 @@ function renderStudySection() {
         <div class="study-card">
           <div class="study-card-head">
             <div>
-              <span class="study-tag">FICHE IDENTITÉ</span>
-              <h3>À placer dès ton introduction</h3>
+              <span class="study-tag">Fiche d’identité</span>
+              <h3>À placer dans ton introduction</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml(ov.intro_speech || ov.pitch || '')}">🔊 Écouter</button>
           </div>
@@ -1148,7 +1244,7 @@ function renderStudySection() {
         <div class="study-card">
           <div class="study-card-head">
             <div>
-              <span class="study-tag">SYNTHÈSE ULTRA-CLAIRE</span>
+              <span class="study-tag">Synthèse</span>
               <h3>Les ${(ov.bullets || []).length} points clés à retenir</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml((ov.bullets || []).join(' '))}">🔊 Écouter</button>
@@ -1157,7 +1253,7 @@ function renderStudySection() {
             ${(ov.bullets || []).map((b, i) => `
               <li>
                 <span class="tl-num">${i + 1}</span>
-                <span>${escapeHtml(b)}</span>
+                <span>${escapeHtml(stripNumber(b))}</span>
               </li>
             `).join('')}
           </ol>
@@ -1167,8 +1263,8 @@ function renderStudySection() {
         <div class="study-card study-thesis-card">
           <div class="study-card-head">
             <div>
-              <span class="study-tag" style="background:var(--sage-soft);color:var(--sage);">🎯 ASTUCE EXAMEN 20/20</span>
-              <h3>La thèse centrale qui fait la différence</h3>
+              <span class="study-tag" style="background:var(--sage-soft);color:var(--sage);">Pour l’examen</span>
+              <h3>La thèse à défendre</h3>
             </div>
             <button class="speak-card-btn" data-speak="${escapeHtml(ov.exam_tip)}">🔊 Écouter</button>
           </div>
@@ -1180,7 +1276,7 @@ function renderStudySection() {
     $('btn-hero-flashcards')?.addEventListener('click', () => selectStudySubSection('flashcards'));
     $('btn-hero-quiz')?.addEventListener('click', () => selectStudySubSection('quiz'));
     $('btn-hero-copy')?.addEventListener('click', () => {
-      copyTextToClipboard(buildExamCheatSheetText(state.book), 'Fiche complète copiée ! Colle-la dans tes notes 📋✨');
+      copyTextToClipboard(buildExamCheatSheetText(state.book), 'Fiche copiée. Colle-la dans tes notes.');
     });
   } else if (sec === 'flashcards') {
     renderFlashcards(container, allCards, mastery);
@@ -1218,7 +1314,7 @@ function renderStudySection() {
         <div class="study-card" style="text-align:center;padding:28px;">
           <div style="font-size:32px;margin-bottom:6px;">🎭</div>
           <h3 style="margin-bottom:6px;">Aucune figure principale isolée</h3>
-          <p>Ce document semble être un cours ou un texte théorique sans personnages récurrents. Consulte <strong>🔑 Thèmes &amp; Symboles</strong> ou demande à Hana dans <strong>💬 Parler</strong> !</p>
+          <p>Ce document semble être un cours ou un texte théorique sans personnages récurrents. Regarde <strong>Thèmes &amp; Symboles</strong> ou pose ta question dans <strong>Parler à Hana</strong>.</p>
         </div>
       `;
     } else {
@@ -1236,7 +1332,7 @@ function renderStudySection() {
                     <h3>${escapeHtml(c.name)}</h3>
                   </div>
                 </div>
-                <button class="speak-card-btn" data-speak="${escapeHtml(c.name + ', ' + c.role + '. ' + c.summary + ' ' + (c.evolution || ''))}">🔊</button>
+                <button class="speak-card-btn" aria-label="Écouter la fiche de ${escapeHtml(c.name)}" data-speak="${escapeHtml(c.name + ', ' + c.role + '. ' + c.summary + ' ' + (c.evolution || ''))}">🔊</button>
               </div>
               <p>${escapeHtml(c.summary)}</p>
               ${c.evolution ? `<div class="exam-callout soft">📈 <strong>Évolution :</strong> ${escapeHtml(c.evolution)}</div>` : ''}
@@ -1299,7 +1395,7 @@ function renderStudySection() {
               <div class="study-card-head">
                 <div>
                   <span class="study-tag">${escapeHtml(q.speaker)} · ${escapeHtml(q.theme)}</span>
-                  <h3>Citation n°${idx + 1} prête pour la copie</h3>
+                  <h3>Citation ${idx + 1}</h3>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button class="speak-card-btn secondary" data-copy-quote="${escapeHtml(`« ${q.quote} » (${q.speaker})`)}">📋 Copier</button>
@@ -1397,22 +1493,23 @@ function renderFlashcards(container, cards, mastery) {
         <div class="fc-bar-track"><div class="fc-bar-fill" style="width:${pct}%"></div></div>
       </div>
 
-      <div class="fc-scene" id="fc-scene" role="button" tabindex="0" aria-label="Retourner la flashcard">
+      <div class="fc-scene" id="fc-scene">
         <div class="fc-card ${state.flashcardFlipped ? 'flipped' : ''} ${isMastered ? 'mastered' : ''}" id="fc-card">
-          <div class="fc-face fc-front">
+          <div class="fc-face fc-front" ${state.flashcardFlipped ? 'inert' : ''}>
             <div class="fc-face-head">
               <span class="study-tag" style="margin:0;">${escapeHtml(card.tag)}</span>
-              ${isMastered ? '<span class="fc-check-badge">✅ Maîtrisée</span>' : '<span class="fc-hint">Touchez pour retourner ↻</span>'}
+              ${isMastered ? '<span class="fc-check-badge">✅ Maîtrisée</span>' : ''}
             </div>
             <div class="fc-front-text">${escapeHtml(card.front).replace(/\n/g, '<br>')}</div>
-            <div class="fc-tap-cue">Clique ou touche la carte pour révéler la réponse ✨</div>
+            <button type="button" class="fc-tap-cue" data-flip>Voir la réponse</button>
           </div>
-          <div class="fc-face fc-back">
+          <div class="fc-face fc-back" ${state.flashcardFlipped ? '' : 'inert'}>
             <div class="fc-face-head">
               <span class="study-tag" style="margin:0;background:var(--sage-soft);color:var(--sage);">RÉPONSE &amp; ANALYSE</span>
               <button type="button" class="speak-card-btn" id="btn-fc-speak">🔊 Écouter</button>
             </div>
             <div class="fc-back-text">${escapeHtml(card.back).replace(/\n/g, '<br>')}</div>
+            <button type="button" class="fc-tap-cue" data-flip>Revoir la question</button>
           </div>
         </div>
       </div>
@@ -1428,7 +1525,14 @@ function renderFlashcards(container, cards, mastery) {
 
   const flipCard = () => {
     state.flashcardFlipped = !state.flashcardFlipped;
-    $('fc-card')?.classList.toggle('flipped', state.flashcardFlipped);
+    const cardEl = $('fc-card');
+    const hadFocus = cardEl.contains(document.activeElement);
+    cardEl.classList.toggle('flipped', state.flashcardFlipped);
+    const front = cardEl.querySelector('.fc-front');
+    const back = cardEl.querySelector('.fc-back');
+    front.inert = state.flashcardFlipped;
+    back.inert = !state.flashcardFlipped;
+    if (hadFocus) (state.flashcardFlipped ? back : front).querySelector('[data-flip]').focus({ preventScroll: true });
   };
   $('fc-scene')?.addEventListener('click', (e) => {
     if (e.target.closest('#btn-fc-speak')) return;
@@ -1460,7 +1564,7 @@ function renderFlashcards(container, cards, mastery) {
     const m = loadBookMastery(state.book.id);
     if (!m.masteredCards.includes(card.id)) m.masteredCards.push(card.id);
     saveBookMastery(state.book.id, m);
-    showToast('Super ! Notion enregistrée comme maîtrisée ✅✨', 1800);
+    showToast('Carte maîtrisée', 1400);
     state.flashcardIndex = (idx + 1) % cards.length;
     state.flashcardFlipped = false;
     renderStudySection();
@@ -1487,10 +1591,10 @@ function renderQuiz(container, allQuestions) {
       }
     }
     const verdict = pct >= 85
-      ? 'Incroyable ! Tu maîtrises parfaitement le sujet — niveau 18 à 20/20 garanti ! 🌸🏆'
+      ? 'Bravo, tu connais très bien ce livre. Entraîne-toi maintenant à rédiger un plan de dissertation.'
       : pct >= 55
-        ? 'Très bien joué ! Encore un petit tour sur tes erreurs et les flashcards, et tu seras incollable ! ✨'
-        : 'Pas de panique ! Écoute le résumé express avec Hana et revois tes erreurs juste en dessous 💪';
+        ? 'Bonne base ! Revois tes erreurs et quelques flashcards pour consolider.'
+        : 'Pas de panique. Écoute le résumé de Hana, puis revois tes erreurs juste en dessous.';
     const ringDash = Math.round((pct / 100) * 264);
     container.innerHTML = `
       <div class="study-card quiz-result-card">
@@ -1504,7 +1608,7 @@ function renderQuiz(container, allQuestions) {
             <div class="quiz-ring-sub">${qs.score}/${activePool.length}</div>
           </div>
         </div>
-        <h2 style="margin:0 0 6px;font-family:var(--font-display);font-size:26px;">${pct >= 80 ? '🏆 Mention Très Bien !' : '✨ Résultat du Quiz'}</h2>
+        <h2 style="margin:0 0 6px;font-family:var(--font-display);font-size:26px;">${pct >= 80 ? 'Très bien !' : 'Résultat du quiz'}</h2>
         ${qs.maxStreak >= 2 ? `<div class="quiz-streak-pill" style="margin:0 auto 10px;">🔥 Meilleure série : ${qs.maxStreak} bonnes réponses d’affilée</div>` : ''}
         <p style="max-width:460px;margin:0 auto 18px;">${escapeHtml(verdict)}</p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
@@ -1575,6 +1679,7 @@ function renderQuiz(container, allQuestions) {
         else if (i === chosen) b.classList.add('wrong');
       });
 
+      $('quiz-feedback').setAttribute('role', 'status');
       const fbText = ok
         ? `Bravo ! ${q.explanation}`
         : `Presque ! ${q.explanation}`;
@@ -1605,7 +1710,7 @@ function initChatWelcome() {
   box.innerHTML = '';
   appendChatBubble(
     'hana',
-    `Coucou ! Je suis ${state.charName} 🌸 Parle-moi au micro 🎙️ ou écris-moi normalement : je peux discuter avec toi, t’expliquer « ${title} » super simplement, répondre sur n’importe quel personnage ou t’interroger pour l’examen !`,
+    `Coucou, je suis ${state.charName} 🌸 Pose-moi une question sur « ${title} », au clavier ou au micro. Je peux résumer, expliquer un passage ou t’interroger.`,
     null,
     true
   );
@@ -1682,9 +1787,17 @@ function showChatTyping(show) {
   box.scrollTop = box.scrollHeight;
 }
 
+function setChatPending(pending) {
+  state.chatPending = pending;
+  $('btn-chat-send').disabled = pending;
+  $('chat-suggestions').querySelectorAll('button').forEach((b) => { b.disabled = pending; });
+}
+
 async function sendChatMessage(rawText) {
   const msg = (rawText || '').trim();
-  if (!msg || !state.book) return;
+  if (!msg || !state.book || state.chatPending) return;
+  const askedBook = state.book;
+  setChatPending(true);
   const input = $('chat-input');
   if (input) input.value = '';
 
@@ -1720,9 +1833,11 @@ async function sendChatMessage(rawText) {
         });
       }
     }
+    if (!resp.ok) throw new Error(`Chat HTTP ${resp.status}`);
     const data = await resp.json();
     stage.setThinking(false);
     showChatTyping(false);
+    if (state.book !== askedBook) return; // the user moved on to another book
 
     const reply = data.reply || 'Je n’ai pas bien compris, peux-tu reformuler ?';
     const spoken = data.spoken_reply || reply.replace(/[*_]+/g, '');
@@ -1733,7 +1848,12 @@ async function sendChatMessage(rawText) {
     stage.setThinking(false);
     showChatTyping(false);
     setStatus('Prête à lire', 'idle');
-    appendChatBubble('hana', 'Oups, petite erreur réseau… Réessaie dans une seconde !', null, true);
+    if (state.book === askedBook) {
+      appendChatBubble('hana', 'Je n’arrive pas à joindre le serveur. Ta question est toujours dans le champ : réessaie dans un instant.', null, true);
+      if (input && !input.value) input.value = msg;
+    }
+  } finally {
+    setChatPending(false);
   }
 }
 
@@ -1776,6 +1896,7 @@ function toggleMicrophone() {
   };
 
   let finalTranscript = '';
+  let heard = false;
   recognition.onresult = (e) => {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -1785,12 +1906,21 @@ function toggleMicrophone() {
     }
     const live = (finalTranscript || interim).trim();
     $('chat-input').value = live;
-    if (live) showLiveVoicePill(true, `« ${live} »`);
+    if (live) {
+      heard = true;
+      showLiveVoicePill(true, `« ${live} »`);
+    }
   };
 
   recognition.onerror = (e) => {
     showLiveVoicePill(false);
-    showToast(`Micro : ${e.error === 'not-allowed' ? 'autorise le micro dans ton navigateur' : e.error}`, 3000);
+    const reasons = {
+      'not-allowed': 'Autorise le micro dans les réglages de ton navigateur.',
+      'no-speech': 'Je n’ai rien entendu. Réessaie en parlant plus près du micro.',
+      'audio-capture': 'Aucun micro détecté.',
+      network: 'La dictée vocale a besoin d’Internet.',
+    };
+    if (e.error !== 'aborted') showToast(reasons[e.error] || 'Le micro ne répond pas. Écris ta question.', 3600);
   };
 
   recognition.onend = () => {
@@ -1801,13 +1931,30 @@ function toggleMicrophone() {
     setStatus('Prête à lire', 'idle');
     showLiveVoicePill(false);
     const q = $('chat-input').value.trim();
-    if (q) sendChatMessage(q);
+    if (heard && q) sendChatMessage(q); // never send a half-typed message by accident
   };
 
   recognition.start();
 }
 
 // ===== Voice Customization UI =====
+const pitchLabel = (val) => (val === 0 ? 'Normale' : (val > 0 ? `+${val}, plus aiguë` : `${val}, plus grave`));
+
+function syncVoiceControls() {
+  const v = tts.settings;
+  $('slider-rate').value = v.rate;
+  $('val-rate').textContent = `${v.rate.toFixed(2)}×`;
+  $('btn-speed-cycle').textContent = `${v.rate}×`;
+  $('slider-pitch').value = v.pitchOffset;
+  $('val-pitch').textContent = pitchLabel(v.pitchOffset);
+  $('slider-volume').value = v.volume;
+  $('val-volume').textContent = `${Math.round(v.volume * 100)}%`;
+  $('chk-prosody').checked = v.dynamicProsody;
+  $('chk-warmth').checked = v.studioWarmth;
+  $('chk-cast-mode').checked = v.castMode;
+  $('chk-stage-dir').checked = v.readStageDirections;
+}
+
 function renderVoiceStudio() {
   const grid = $('voice-grid');
   grid.innerHTML = VOICE_PRESETS.map((p) => `
@@ -2007,6 +2154,7 @@ function setFxPopoverOpen(open, focusInput = false) {
   state.fxOpen = !!open;
   $('fx-popover')?.classList.toggle('hidden', !state.fxOpen);
   $('btn-fx-toggle')?.classList.toggle('active', state.fxOpen);
+  $('btn-fx-toggle')?.setAttribute('aria-expanded', String(state.fxOpen));
   $('btn-stage-fx')?.classList.toggle('active', state.fxOpen);
   $('mob-btn-fx')?.classList.toggle('active', state.fxOpen);
   if (state.fxOpen && focusInput) {
@@ -2025,6 +2173,7 @@ function setMusicPopoverOpen(open) {
     state.fxOpen = false;
     $('fx-popover')?.classList.add('hidden');
     $('btn-fx-toggle')?.classList.remove('active');
+    $('btn-fx-toggle')?.setAttribute('aria-expanded', 'false');
     $('btn-stage-fx')?.classList.remove('active');
     $('mob-btn-fx')?.classList.remove('active');
     if (window.innerWidth <= 920 && document.body.classList.contains('mob-sheet-open')) {
@@ -2038,6 +2187,7 @@ function setMusicPopoverOpen(open) {
   }
   state.musicOpen = !!open;
   $('music-popover')?.classList.toggle('hidden', !state.musicOpen);
+  $('btn-ambient')?.setAttribute('aria-expanded', String(state.musicOpen));
 }
 
 // ===== Phone / iPad Wi-Fi QR Code Modal =====
@@ -2049,11 +2199,13 @@ async function openPhoneModal() {
 
   setFxPopoverOpen(false);
   modal.classList.remove('hidden');
+  $('btn-close-phone-modal').focus();
   qrFrame.innerHTML = '<div class="spinner"></div>';
-  urlEl.textContent = 'Détection de l’adresse Wi-Fi…';
+  urlEl.textContent = 'Préparation de l’adresse…';
 
   let url = window.location.origin;
   const isLocalHost = ['localhost', '127.0.0.1', '0.0.0.0'].includes(window.location.hostname);
+  modal.classList.toggle('is-hosted', !isLocalHost);
   if (isLocalHost) {
     try {
       const res = await fetch('/api/network-info');
@@ -2082,7 +2234,10 @@ async function openPhoneModal() {
 }
 
 function closePhoneModal() {
-  $('phone-modal')?.classList.add('hidden');
+  const modal = $('phone-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
+  $('btn-phone-modal')?.focus();
 }
 
 // ===== Native Full-Screen Mobile 5-Tab Sheet Controller =====
@@ -2132,7 +2287,12 @@ function openMobileTab(mobTab) {
 
 // ===== Tab & View Switchers =====
 function switchTab(tabName) {
-  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const isActive = b.dataset.tab === tabName;
+    b.classList.toggle('active', isActive);
+    b.setAttribute('aria-selected', String(isActive));
+    b.tabIndex = isActive ? 0 : -1;
+  });
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tabName}`));
 }
 
@@ -2223,6 +2383,10 @@ async function handlePdfUpload(file) {
     showToast('Choisis un fichier .pdf !');
     return;
   }
+  if (file.size > 35 * 1024 * 1024) {
+    showToast(`Ce PDF fait ${Math.round(file.size / 1048576)} Mo : la limite est de 35 Mo.`, 4500);
+    return;
+  }
   const statusEl = $('upload-status');
   statusEl.textContent = `📖 Extraction et analyse de « ${file.name} » en cours…`;
 
@@ -2245,14 +2409,15 @@ async function handlePdfUpload(file) {
       data = await runClientSidePdfOcr(data.id, data.ocr_pages || data.num_pages || 1, statusEl);
     }
 
-    // Save privately inside THIS device's IndexedDB so it stays ONLY yours AND survives closing the page / Render restarts!
+    // Keep a copy in this browser: the hosted server forgets uploads when it restarts
+    let savedLocally = false;
     try {
       const fullRes = await fetch(`/api/books/${encodeURIComponent(data.id)}?include_corpus=1`, {
         headers: apiHeaders(),
       });
       if (fullRes.ok) {
         const fullBookData = await fullRes.json();
-        await PrivateBookVault.put({
+        savedLocally = !!await PrivateBookVault.put({
           id: data.id,
           bookData: fullBookData,
           pdfBlob: file,
@@ -2261,8 +2426,10 @@ async function handlePdfUpload(file) {
       }
     } catch {}
 
-    statusEl.textContent = `✅ « ${data.title} » sauvegardé en privé sur ton appareil (${data.num_pages} pages, ${data.num_segments} passages) !`;
-    showToast(`🔒 « ${data.title} » enregistré dans ta bibliothèque privée !`, 3800);
+    statusEl.textContent = savedLocally
+      ? `« ${data.title} » est prêt : ${data.num_pages} pages, ${data.num_segments} passages.`
+      : `« ${data.title} » est prêt, mais ce navigateur n’a pas pu en garder une copie. Conserve ton PDF pour le réimporter plus tard.`;
+    showToast(`« ${data.title} » ajouté à ta bibliothèque`, 3000);
     await loadBookList();
     await openBook(data.id);
     if (window.innerWidth <= 920) {
@@ -2279,8 +2446,32 @@ async function handlePdfUpload(file) {
 // ===== Wire All Event Listeners =====
 function bindUI() {
   // Desktop Tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+  tabBtns.forEach((btn, i) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('keydown', (e) => {
+      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabBtns.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      const target = tabBtns[(next + tabBtns.length) % tabBtns.length];
+      switchTab(target.dataset.tab);
+      target.focus();
+    });
+  });
+
+  // Read from a passage (one listener for the whole book); selecting text must not start the voice
+  $('book-content').addEventListener('click', (e) => {
+    const seg = e.target.closest('.segment-item');
+    if (!seg || (!e.target.closest('button') && String(window.getSelection()).trim())) return;
+    startReadingFrom(Number(seg.dataset.idx));
+  });
+
+  // Expose the visual on/off state of toggle buttons to assistive tech
+  const syncPressed = (el) => el.setAttribute('aria-pressed', String(el.classList.contains('active') || el.classList.contains('on')));
+  const pressedObserver = new MutationObserver((muts) => muts.forEach((m) => syncPressed(m.target)));
+  document.querySelectorAll('[data-fx], [data-view], [data-cam], [data-scene], [data-model], [data-sig-style], [data-ui-theme], .subpill, #btn-cinema, #btn-autoscroll, #btn-sub-toggle').forEach((el) => {
+    syncPressed(el);
+    pressedObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
   });
 
   // Mobile 5-Tab Floating Glass Dock
@@ -2324,6 +2515,7 @@ function bindUI() {
     state.charName = btn.dataset.charName || 'Hana';
     const mobChar = $('mob-char-label');
     if (mobChar) mobChar.textContent = state.charName;
+    try { localStorage.setItem('hana_character_v1', chosenUrl); } catch {}
     stage.loadModel(chosenUrl);
   };
   modelBtns.forEach((btn) => {
@@ -2579,7 +2771,7 @@ function bindUI() {
   // Luxury Dark / Editorial Light Theme Switcher (independent of Hana's real-time 3D sky!)
   $('btn-theme-toggle')?.addEventListener('click', () => {
     applyUiTheme(state.uiTheme === 'dark' ? 'light' : 'dark');
-    showToast(state.uiTheme === 'dark' ? 'Thème Luxe Sombre activé ✨' : 'Thème Clair Éditorial activé ☀️', 1800);
+    showToast(state.uiTheme === 'dark' ? 'Thème sombre' : 'Thème clair', 1800);
   });
   document.querySelectorAll('[data-ui-theme]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2680,12 +2872,12 @@ function bindUI() {
 
   // Playback buttons (Desktop + Mobile Floating Capsule)
   $('btn-play').addEventListener('click', togglePlayPause);
-  $('btn-prev').addEventListener('click', () => startReadingFrom(Math.max(0, state.currentIndex - 1)));
+  $('btn-prev').addEventListener('click', () => readPrevious());
   $('btn-next').addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
   $('btn-stop').addEventListener('click', stopAllSpeech);
 
   $('mob-btn-play')?.addEventListener('click', togglePlayPause);
-  $('mob-btn-prev')?.addEventListener('click', () => startReadingFrom(Math.max(0, state.currentIndex - 1)));
+  $('mob-btn-prev')?.addEventListener('click', () => readPrevious());
   $('mob-btn-next')?.addEventListener('click', () => startReadingFrom(state.currentIndex + 1));
   $('mob-btn-mic')?.addEventListener('click', toggleMicrophone);
   $('mob-btn-summary')?.addEventListener('click', startFullAudioSummary);
@@ -2693,21 +2885,37 @@ function bindUI() {
   // Keyboard shortcuts (Space = Play/Pause, Left/Right = Prev/Next line, Escape = close overlays)
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
+      if (state.fxOpen) $('btn-fx-toggle')?.focus();
+      if (state.musicOpen) $('btn-ambient')?.focus();
       setFxPopoverOpen(false);
       setMusicPopoverOpen(false);
       closePhoneModal();
       document.body.classList.remove('mob-zen');
       return;
     }
-    const tag = (e.target?.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const modal = $('phone-modal');
+    if (!modal.classList.contains('hidden')) {
+      if (e.key === 'Tab') {
+        const items = modal.querySelectorAll('button');
+        const edge = e.shiftKey ? items[0] : items[items.length - 1];
+        if (document.activeElement === edge || !modal.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+        }
+      }
+      return;
+    }
+    // Leave browser shortcuts (Alt+←) and focused controls alone
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target?.closest?.('input, textarea, select')) return;
+    if (e.code === 'Space' && e.target?.closest?.('button, a, summary, label, [role="button"]')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       togglePlayPause();
     } else if (e.code === 'ArrowRight') {
       startReadingFrom(state.currentIndex + 1);
     } else if (e.code === 'ArrowLeft') {
-      startReadingFrom(Math.max(0, state.currentIndex - 1));
+      readPrevious();
     }
   });
 
@@ -2723,6 +2931,17 @@ function bindUI() {
       highlightActiveSegment(idx, []);
     }
   };
+  // While dragging, show where the thumb would land
+  const previewScrub = (e) => {
+    const segs = state.book?.segments || [];
+    const seg = segs[Number(e.target.value)];
+    if (!seg) return;
+    $('current-phase-label').textContent = `Page ${seg.page}${seg.phase ? ' · ' + seg.phase : ''}`;
+    $('mob-page-badge').textContent = `p. ${seg.page}`;
+    e.target.setAttribute('aria-valuetext', `Page ${seg.page}`);
+  };
+  $('book-scrubber').addEventListener('input', previewScrub);
+  $('mob-scrubber').addEventListener('input', previewScrub);
   $('book-scrubber').addEventListener('change', onScrub);
   $('mob-scrubber')?.addEventListener('change', onScrub);
 
@@ -2788,7 +3007,11 @@ function bindUI() {
   let searchTimer = null;
   $('book-search-input').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => renderBookSegments(e.target.value), 160);
+    searchTimer = setTimeout(() => {
+      renderBookSegments(e.target.value);
+      if (e.target.value.trim()) $('book-scroll').scrollTop = 0;
+      else scrollToSegment(state.currentIndex, 'auto');
+    }, 160);
   });
 
   // Phase quick jump
@@ -2797,6 +3020,11 @@ function bindUI() {
     const idx = Number(e.target.value);
     startReadingFrom(idx);
     e.target.value = '';
+  });
+
+  $('pdf-page-img').addEventListener('error', () => {
+    state.lastPdfKey = '';
+    $('pdf-caption').textContent = 'Cette page n’a pas pu être affichée. Change de page pour réessayer.';
   });
 
   // PDF Prev / Next page buttons
@@ -2824,10 +3052,7 @@ function bindUI() {
   // Study sub-tabs
   $('study-subnav').querySelectorAll('.subpill').forEach((btn) => {
     btn.addEventListener('click', () => {
-      $('study-subnav').querySelectorAll('.subpill').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.studySection = btn.dataset.section;
-      renderStudySection();
+      selectStudySubSection(btn.dataset.section);
     });
   });
 
@@ -2843,13 +3068,13 @@ function bindUI() {
     const val = parseFloat(e.target.value);
     tts.updateSettings({ rate: val });
     $('val-rate').textContent = `${val.toFixed(2)}×`;
-    $('btn-speed-cycle').textContent = `${val.toFixed(1)}×`;
+    $('btn-speed-cycle').textContent = `${val}×`;
     if ($('mob-btn-speed')) $('mob-btn-speed').textContent = `${val.toFixed(1)}×`;
   });
   $('slider-pitch').addEventListener('input', (e) => {
     const val = parseInt(e.target.value, 10);
     tts.updateSettings({ pitchOffset: val });
-    $('val-pitch').textContent = val === 0 ? 'Style Itsuki' : (val > 0 ? `+${val} Ultra Aiguë` : `${val} Plus douce`);
+    $('val-pitch').textContent = pitchLabel(val);
   });
   $('slider-volume').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
@@ -2864,14 +3089,14 @@ function bindUI() {
   });
   $('chk-cast-mode').addEventListener('change', (e) => {
     tts.updateSettings({ castMode: e.target.checked });
-    showToast(e.target.checked ? 'Mode 4 Acteurs activé !' : `Voix unique de ${state.charName} activée`);
+    showToast(e.target.checked ? 'Chaque personnage a sa voix' : `${state.charName} lit tous les rôles`);
   });
   $('chk-stage-dir').addEventListener('change', (e) => {
     tts.updateSettings({ readStageDirections: e.target.checked });
   });
   $('btn-test-voice').addEventListener('click', () => {
     speakStandalone(
-      `Coucou, je m'appelle ${state.charName} ! Écoute ma nouvelle voix toute douce et mignonne, style héroïne d'anime : ensemble on va lire Le Dieu du carnage et réussir ton examen !`,
+      `Coucou, je m'appelle ${state.charName} ! Voilà ma voix. On lit ${state.book?.title || 'ton livre'} ensemble ?`,
       `${state.charName} · Test vocal`,
       'happy'
     );
@@ -2902,18 +3127,24 @@ function bindUI() {
       const apiKey = $('pro-apikey').value.trim();
       const customVoiceId = $('pro-voiceid').value.trim();
       if (provider !== 'edge' && !apiKey) {
-        showToast('Entre ta clé API ou repasse sur « Gratuit intégré ».', 3200);
+        showToast('Entre ta clé API, ou choisis « Voix intégrées ».', 3200);
         return;
       }
       tts.updateSettings({ provider, apiKey, customVoiceId });
-      showToast(provider === 'edge' ? 'Moteur gratuit Anime Analogique HD activé !' : `Mode Studio ${provider} activé !`);
+      showToast(provider === 'edge' ? 'Voix intégrées activées' : `Voix ${provider === 'openai' ? 'OpenAI' : 'ElevenLabs'} activée`);
     });
   }
 
   // PDF Upload dropzone
   const dz = $('pdf-dropzone');
   const fileIn = $('pdf-upload-input');
-  dz.addEventListener('click', () => fileIn.click());
+  dz.addEventListener('click', (e) => { if (e.target !== fileIn) fileIn.click(); });
+  dz.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileIn.click();
+    }
+  });
   fileIn.addEventListener('change', (e) => {
     if (e.target.files?.[0]) handlePdfUpload(e.target.files[0]);
     e.target.value = '';
@@ -3057,6 +3288,8 @@ function bindMobileKeyboardGuard() {
 async function init() {
   bindUI();
   renderVoiceStudio();
+  syncVoiceControls();
+  updatePlayButtonUI();
   applyUiTheme(state.uiTheme);
   setSceneTheme(state.sceneTheme || 'auto');
   applyEffects();
@@ -3068,23 +3301,32 @@ async function init() {
     }
   }, 30000);
 
-  // Quietly warm up anime sky backgrounds & first poke voice line for zero-latency tap scold!
+  // Warm up the other skies and the first poke line once the essentials are loaded
   setTimeout(() => {
-    ['/img/bg-day.jpg', '/img/bg-sunset.jpg', '/img/bg-night.jpg'].forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
+    if (navigator.connection?.saveData) return;
+    ['day', 'sunset', 'night'].forEach((sky) => { new Image().src = `/img/bg-${sky}.webp`; });
     tts.prefetch(POKE_SCOLD_LINES[0].voice, null, true);
-  }, 1200);
+  }, 4000);
 
-  stage.loadModel('/models/AvatarSample_B.vrm');
+  let savedModel = null;
+  try { savedModel = localStorage.getItem('hana_character_v1'); } catch {}
+  const modelBtn = Array.from(document.querySelectorAll('[data-model]')).find((b) => b.dataset.model === savedModel);
+  if (modelBtn) modelBtn.click();
+  else stage.loadModel('/models/AvatarSample_B.vrm');
+
+  await loadLibrary();
+}
+
+async function loadLibrary() {
   await loadBookList();
-  if (state.books.length > 0) {
-    let lastId = null;
-    try { lastId = localStorage.getItem('hana_last_book_id'); } catch {}
-    const target = state.books.find((b) => b.id === lastId) || state.books[0];
-    await openBook(target.id);
+  if (!state.books.length) {
+    renderLoadError();
+    return;
   }
+  let lastId = null;
+  try { lastId = localStorage.getItem('hana_last_book_id'); } catch {}
+  const target = state.books.find((b) => b.id === lastId) || state.books[0];
+  await openBook(target.id);
 }
 
 init();

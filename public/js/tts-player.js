@@ -1,57 +1,57 @@
 export const VOICE_PRESETS = [
   {
     id: 'hana-itsuki',
-    label: 'Itsuki · Ultra-Mignonne Anime ✨',
+    label: 'Itsuki · Anime, aiguë et vive',
     voice: 'fr-BE-CharlineNeural',
     tapeFactor: 1.20,
     baseRateBoost: 2,
-    badge: 'Instantanée 🌸',
-    desc: 'Voix d’héroïne d’anime 100 % française, ultra-mignonne, aiguë et rapide (style Itsuki Nakano VF)',
+    badge: 'Par défaut',
+    desc: 'Voix française d’héroïne d’anime, mignonne et rapide à démarrer',
   },
   {
     id: 'yui-ultra-kawaii',
-    label: 'Yui · Super Aiguë & Kawaii 🎀',
+    label: 'Yui · Très aiguë, kawaii',
     voice: 'fr-BE-CharlineNeural',
     tapeFactor: 1.27,
     baseRateBoost: 3,
-    badge: 'Ultra Aiguë 💫',
-    desc: 'Encore plus aiguë, pétillante et kawaii façon héroïne d’anime super expressive',
+    badge: 'La plus aiguë',
+    desc: 'Encore plus haute et pétillante',
   },
   {
     id: 'eloise-douce-fr',
-    label: 'Éloïse · Jeune Fille Douce FR 🌷',
+    label: 'Éloïse · Douce et apaisante',
     voice: 'fr-FR-EloiseNeural',
     tapeFactor: 1.08,
     baseRateBoost: 2,
-    badge: 'Douce FR',
-    desc: 'Voix de jeune fille française naturellement tendre, douce et très apaisante',
+    badge: 'Douce',
+    desc: 'Voix française jeune et tendre',
   },
   {
     id: 'shino-anime-joy',
-    label: 'Shino · Anime Pétillante & Vive 🌟',
+    label: 'Shino · Dynamique et souriante',
     voice: 'fr-FR-DeniseNeural',
     tapeFactor: 1.22,
     baseRateBoost: 3,
     badge: 'Énergique',
-    desc: 'Timbre anime français dynamique et souriant façon doublage Crunchyroll VF',
+    desc: 'Timbre français énergique, bon pour les dialogues',
   },
   {
     id: 'hana-ava-soft',
-    label: 'Ava · Douce Cinéma (Multilingue)',
+    label: 'Ava · Feutrée, cinéma',
     voice: 'en-US-AvaMultilingualNeural',
     tapeFactor: 1.24,
     baseRateBoost: 2,
     badge: 'Cinéma',
-    desc: 'Timbre cinématographique très doux (un peu plus lent à générer)',
+    desc: 'Timbre très doux, un peu plus long à démarrer',
   },
   {
     id: 'hana-natural-calm',
-    label: 'Claire · Naturelle Posée (Sans Aigu)',
+    label: 'Claire · Naturelle et posée',
     voice: 'fr-BE-CharlineNeural',
     tapeFactor: 1.0,
     baseRateBoost: 2,
     badge: 'Naturelle',
-    desc: 'Voix HD naturelle plus posée et calme, idéale pour de longues révisions',
+    desc: 'Voix non modifiée, reposante pour les longues sessions',
   },
 ];
 
@@ -61,6 +61,20 @@ const CAST_VOICE_MAP = {
   'MICHEL':    { voice: 'fr-FR-YvesNeural', tapeFactor: 1.0 },
   'ALAIN':     { voice: 'fr-BE-GerardNeural', tapeFactor: 1.0 },
 };
+
+// Listening preferences kept between visits
+const SETTINGS_KEY = 'hana_voice_settings_v1';
+const PERSISTED_SETTINGS = ['rate', 'pitchOffset', 'volume', 'castMode', 'readStageDirections', 'dynamicProsody', 'studioWarmth'];
+
+function loadSavedSettings(defaults) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    const valid = PERSISTED_SETTINGS.filter((k) => typeof saved[k] === typeof defaults[k]);
+    return Object.fromEntries(valid.map((k) => [k, saved[k]]));
+  } catch {
+    return {};
+  }
+}
 
 function splitSentencesForStreaming(text) {
   const clean = (text || '').replace(/\s+/g, ' ').trim();
@@ -115,6 +129,7 @@ export class NeuralTTSPlayer {
       apiKey: localStorage.getItem('hana_tts_apikey') || '',
       customVoiceId: localStorage.getItem('hana_tts_voiceid') || '',
     };
+    Object.assign(this.settings, loadSavedSettings(this.settings));
 
     this.audio = new Audio();
     this.audio.crossOrigin = 'anonymous';
@@ -141,6 +156,10 @@ export class NeuralTTSPlayer {
     this._currentMeta = null;
     this._streamQueue = [];
     this._streamBaseMeta = null;
+    this._starting = false; // audio.play() pending: its own rejection handles load errors
+    this._usingBrowserVoice = false;
+    this._resumeWaiter = null;
+    this._errorToken = -1;
 
     this.audio.addEventListener('ended', () => {
       if (!this.playing) return;
@@ -156,7 +175,7 @@ export class NeuralTTSPlayer {
     });
 
     this.audio.addEventListener('error', () => {
-      if (!this.playing) return;
+      if (!this.playing || this._starting || this._usingBrowserVoice) return;
       this._streamQueue = [];
       this.playing = false;
       this._stopSyncLoop();
@@ -175,6 +194,9 @@ export class NeuralTTSPlayer {
     if (partial.provider !== undefined) localStorage.setItem('hana_tts_provider', this.settings.provider);
     if (partial.apiKey !== undefined) localStorage.setItem('hana_tts_apikey', this.settings.apiKey);
     if (partial.customVoiceId !== undefined) localStorage.setItem('hana_tts_voiceid', this.settings.customVoiceId);
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.fromEntries(PERSISTED_SETTINGS.map((k) => [k, this.settings[k]]))));
+    } catch {}
     this.audio.volume = this.settings.volume;
     this._applyStudioEQ();
   }
@@ -465,21 +487,38 @@ export class NeuralTTSPlayer {
       if (token !== this._playToken) return;
       if (!result || !result.audioUrl) throw new Error('Audio vide');
 
+      // Paused while the voice was still loading: hold here until resume() or stop()
+      if (this.paused) {
+        await new Promise((resolve) => { this._resumeWaiter = resolve; });
+        if (token !== this._playToken) return;
+      }
+
       this.activeWords = result.words || [];
+      this._usingBrowserVoice = false;
       this._ensureAudioGraph();
 
       this.audio.volume = this.settings.volume;
+      this._starting = true;
       this.audio.src = result.audioUrl;
       this.onStart(meta, this.activeWords);
 
       await this.audio.play();
       if (token !== this._playToken) return;
+      this._starting = false;
       this._startSyncLoop(token);
     } catch (err) {
       if (token !== this._playToken) return;
-      this._streamQueue = [];
+      this._starting = false;
+      if (this.paused && err?.name === 'AbortError') {
+        // Paused in the instant between play() and actual playback: resume() takes over
+        this._startSyncLoop(token);
+        return;
+      }
       console.warn('TTS error:', err);
-      this.onError(err);
+      if (this._errorToken !== token) {
+        this._errorToken = token;
+        this.onError(err);
+      }
       this._speakBrowserFallback(clean, meta, token);
     }
   }
@@ -504,10 +543,13 @@ export class NeuralTTSPlayer {
 
   _speakBrowserFallback(text, meta, token) {
     if (!('speechSynthesis' in window)) {
+      this._streamQueue = [];
       this.playing = false;
       this.onEnd(meta, true);
       return;
     }
+    this.playing = true;
+    this._usingBrowserVoice = true;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'fr-FR';
@@ -529,6 +571,7 @@ export class NeuralTTSPlayer {
       if (token !== this._playToken) return;
       fakeTimer = setInterval(() => {
         if (token !== this._playToken) { clearInterval(fakeTimer); return; }
+        if (this.paused) return;
         this.onAudioLevel(0.35 + Math.random() * 0.45);
         if (wi < fakeWords.length) {
           this.onWord(fakeWords[wi], wi, fakeWords);
@@ -539,6 +582,10 @@ export class NeuralTTSPlayer {
     utter.onend = () => {
       clearInterval(fakeTimer);
       if (token !== this._playToken) return;
+      if (this._streamQueue.length > 0) {
+        this._playNextStreamChunk(token); // keep reading the rest of the answer
+        return;
+      }
       this.playing = false;
       this.onAudioLevel(0);
       this.onEnd(meta, false);
@@ -546,6 +593,7 @@ export class NeuralTTSPlayer {
     utter.onerror = () => {
       clearInterval(fakeTimer);
       if (token !== this._playToken) return;
+      this._streamQueue = [];
       this.playing = false;
       this.onAudioLevel(0);
       this.onEnd(meta, true);
@@ -564,13 +612,27 @@ export class NeuralTTSPlayer {
   resume() {
     if (!this.paused) return;
     this.paused = false;
+    if (this._resumeWaiter) {
+      this._resumeWaiter();
+      this._resumeWaiter = null;
+      return;
+    }
+    if (this._usingBrowserVoice) {
+      window.speechSynthesis.resume();
+      return;
+    }
+    // Voice still loading: _playChunkNow starts it as soon as it arrives
+    if (!this._raf) return;
     this._ensureAudioGraph();
     this.audio.play().catch(() => {});
-    if ('speechSynthesis' in window) window.speechSynthesis.resume();
   }
 
   stop(silent = false) {
     this._playToken++;
+    this._resumeWaiter?.();
+    this._resumeWaiter = null;
+    this._starting = false;
+    this._usingBrowserVoice = false;
     this._stopSyncLoop();
     this._streamQueue = [];
     this.playing = false;

@@ -464,6 +464,7 @@ export class AnimeVRMStage {
   }
 
   async loadModel(url) {
+    const token = (this._loadToken = (this._loadToken || 0) + 1);
     this.onLoadStart(url);
     try {
       const gltf = await new Promise((resolve, reject) => {
@@ -471,7 +472,7 @@ export class AnimeVRMStage {
           url,
           resolve,
           (xhr) => {
-            if (xhr.total > 0) {
+            if (xhr.total > 0 && token === this._loadToken) {
               this.onLoadProgress(Math.min(100, Math.round((xhr.loaded / xhr.total) * 100)));
             }
           },
@@ -480,6 +481,10 @@ export class AnimeVRMStage {
       });
 
       const vrm = gltf.userData.vrm;
+      if (token !== this._loadToken) { // another character was picked while this one was downloading
+        VRMUtils.deepDispose(gltf.scene);
+        return;
+      }
       if (!vrm) throw new Error('Le fichier ne contient pas de modèle VRM valide.');
 
       // Cleanly dispose previous model
@@ -573,7 +578,7 @@ export class AnimeVRMStage {
       this.onLoadDone(vrm);
     } catch (err) {
       console.error('VRM load error:', err);
-      this.onLoadError(err);
+      if (token === this._loadToken) this.onLoadError(err);
     }
   }
 

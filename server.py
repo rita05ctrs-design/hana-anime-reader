@@ -17,9 +17,10 @@ from typing import Optional
 import aiohttp
 import pymupdf
 import edge_tts
-from fastapi import FastAPI, HTTPException, UploadFile, File, Query, Header, Form
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Query, Header, Form
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg"))
@@ -92,6 +93,35 @@ def get_user_dirs(client_id: str) -> tuple[Path, Path, Path]:
     for d in (books_d, pdfs_d, pages_d):
         d.mkdir(parents=True, exist_ok=True)
     return books_d, pdfs_d, pages_d
+
+
+_TTS_WRITES = 0
+
+
+def cache_writes_left() -> bool:
+    """False once every 200 new clips, to trigger a cache clean-up."""
+    global _TTS_WRITES
+    _TTS_WRITES = (_TTS_WRITES + 1) % 200
+    return _TTS_WRITES != 0
+
+
+def prune_tts_cache(max_bytes: int = 300 * 1024 * 1024) -> None:
+    """Keep the voice cache bounded: drop the oldest clips once it exceeds max_bytes."""
+    entries = []
+    for p in TTS_CACHE_DIR.iterdir():
+        try:
+            st = p.stat()
+            entries.append((st.st_mtime, st.st_size, p))
+        except OSError:
+            continue
+    total = sum(size for _, size, _ in entries)
+    if total <= max_bytes:
+        return
+    for _, size, p in sorted(entries, key=lambda e: e[0]):
+        p.unlink(missing_ok=True)
+        total -= size
+        if total <= max_bytes * 0.8:
+            break
 
 
 def load_book_with_scope(book_id: str, client_id: Optional[str] = None) -> tuple[dict, str]:
@@ -482,6 +512,8 @@ async def _generate_edge_tts_cached(
             out_bytes = mp3_bytes
             use_tape = False
 
+    if not cache_writes_left():
+        await asyncio.to_thread(prune_tts_cache)
     audio_path.write_bytes(out_bytes)
     meta_path.write_text(json.dumps({"words": words, "duration": duration}, ensure_ascii=False), encoding="utf-8")
 
@@ -624,6 +656,7 @@ async def _prewarm_core_audio():
 
 @app.on_event("startup")
 async def on_startup():
+    await asyncio.to_thread(prune_tts_cache)
     asyncio.create_task(_prewarm_core_audio())
 
 
@@ -715,8 +748,9 @@ def api_pdf_page(
     else:
         pdf_dir, pages_dir = PDF_DIR, PAGE_CACHE_DIR
 
-    pdf_path = pdf_dir / pdf_file
-    if not pdf_path.exists():
+    # Only a bare file name inside this library's own folder is ever opened
+    pdf_path = pdf_dir / Path(str(pdf_file)).name
+    if pdf_path.suffix.lower() != ".pdf" or not pdf_path.is_file():
         raise HTTPException(status_code=404, detail="Fichier PDF manquant")
 
     side_clean = side if side in ("L", "R", "full") else "full"
@@ -738,6 +772,7 @@ def api_pdf_page(
         if len(doc) == 0:
             raise HTTPException(status_code=400, detail="Ce PDF ne contient aucune page")
         idx = max(0, min(len(doc) - 1, sheet))
+        cache_file = pages_dir / f"{book['id']}_{idx}_{side_clean}.png"
         page = doc[idx]
         r = page.rect
         if side_clean == "L":
@@ -1363,9 +1398,19 @@ async def api_restore_private_book(
     safe_cid = sanitize_client_id(x_client_id)
     if not safe_cid:
         raise HTTPException(status_code=400, detail="Session personnelle manquante.")
+    if len(book_json) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Livre trop volumineux.")
     try:
         book_data = json.loads(book_json)
     except Exception:
+        raise HTTPException(status_code=400, detail="Données du livre invalides.")
+    segments = book_data.get("segments") if isinstance(book_data, dict) else None
+    if (
+        not isinstance(segments, list)
+        or not segments
+        or not all(isinstance(seg, dict) and isinstance(seg.get("text"), str) for seg in segments)
+        or not isinstance(book_data.get("title"), str)
+    ):
         raise HTTPException(status_code=400, detail="Données du livre invalides.")
 
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(book_data.get("id", "")))
@@ -1377,6 +1422,11 @@ async def api_restore_private_book(
     book_data["is_private"] = True
     if not book_data.get("author"):
         book_data["author"] = "Mon PDF privé"
+
+    # Never trust a file name coming from the client: the PDF is always <id>.pdf in the user's own folder
+    has_stored_pdf = (u_pdfs_dir / f"{safe_id}.pdf").is_file()
+    book_data["pdf_file"] = f"{safe_id}.pdf" if has_stored_pdf else None
+    book_data["has_pdf"] = has_stored_pdf
 
     if pdf_file is not None:
         raw_pdf = await pdf_file.read()
@@ -1430,7 +1480,7 @@ class ChatRequest(BaseModel):
     current_page: int = 1
     current_text: str = ""
     char_name: str = "Hana"
-    history: list = []
+    history: list[dict] = []
 
 
 STOPWORDS_FR = {
@@ -2151,19 +2201,22 @@ import socket
 
 
 @app.get("/api/network-info")
-def api_network_info():
+def api_network_info(request: Request):
+    # Only meaningful when Hana runs on the user's own computer; never expose a hosted server's internal IP
+    if request.url.hostname not in ("localhost", "127.0.0.1", "0.0.0.0"):
+        return {"lan_ip": None, "port": None, "lan_url": None}
+    port = request.url.port or 80
     lan_ip = None
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        lan_ip = s.getsockname()[0]
-        s.close()
-    except Exception:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            lan_ip = sock.getsockname()[0]
+    except OSError:
         pass
     return {
         "lan_ip": lan_ip,
-        "port": 8000,
-        "lan_url": f"http://{lan_ip}:8000" if lan_ip else None,
+        "port": port,
+        "lan_url": f"http://{lan_ip}:{port}" if lan_ip else None,
     }
 
 
@@ -2183,20 +2236,77 @@ app.mount("/css", StaticFiles(directory=str(PUBLIC_DIR / "css")), name="css")
 app.mount("/js", StaticFiles(directory=str(PUBLIC_DIR / "js")), name="js")
 
 
+app.mount("/fonts", StaticFiles(directory=str(PUBLIC_DIR / "fonts")), name="fonts")
+
+
 @app.middleware("http")
 async def smart_cache_headers(request, call_next):
     response = await call_next(request)
     p = request.url.path
-    if p == "/" or p.startswith("/css/") or p.startswith("/js/"):
-        response.headers["Cache-Control"] = "no-cache, must-revalidate"
-    elif p.startswith("/audio/") or p.startswith("/img/") or p.startswith("/models/"):
-        response.headers.setdefault("Cache-Control", "public, max-age=604800")
+    if response.status_code < 400:
+        if p == "/" or p.startswith("/css/") or p.startswith("/js/"):
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        elif p.startswith(("/vendor/", "/fonts/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=2592000")
+        elif p.startswith(("/audio/", "/img/", "/models/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=604800")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    # PDF page URLs carry the private client id: never leak them to another site
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     return response
 
 
+class SelectiveGZipMiddleware:
+    """Gzip text responses (HTML, CSS, JS, JSON); skip media that is already compressed or streamed by range."""
+
+    SKIP = ("/models/", "/audio/", "/img/", "/fonts/", "/cache/", "/api/pdf/")
+
+    def __init__(self, app):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=5)
+
+    async def __call__(self, scope, receive, send):
+        skip = scope["type"] != "http" or scope["path"].startswith(self.SKIP)
+        await (self.app if skip else self.gzip)(scope, receive, send)
+
+
+app.add_middleware(SelectiveGZipMiddleware)
+
+
+def public_origin(request: Request) -> str:
+    """Public address of the site, used for share previews, robots.txt and the sitemap."""
+    configured = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL")
+    if configured:
+        return configured.strip().rstrip("/")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("host", "")
+    if proto not in ("http", "https") or not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host):
+        return ""
+    return f"{proto}://{host}"
+
+
 @app.get("/")
-def serve_index():
-    return FileResponse(
-        str(PUBLIC_DIR / "index.html"),
-        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+def serve_index(request: Request):
+    html = (PUBLIC_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("__ORIGIN__", public_origin(request)))
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def serve_robots(request: Request):
+    return f"User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /cache/\n\nSitemap: {public_origin(request)}/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml")
+def serve_sitemap(request: Request):
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{public_origin(request)}/</loc></url>\n"
+        "</urlset>\n"
     )
+    return Response(content=xml, media_type="application/xml")
+
+
+@app.get("/favicon.ico")
+def serve_favicon():
+    return FileResponse(str(PUBLIC_DIR / "img" / "icon-192.png"), media_type="image/png")
