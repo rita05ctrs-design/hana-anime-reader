@@ -2142,7 +2142,7 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
         spoken = f"Nous sommes actuellement à la page {current_page}. Ici, observe bien comment la tension monte entre les personnages et comment le langage révèle leurs vrais sentiments !"
         return r, spoken, "relaxed"
 
-    # 23. Generic retrieval across ALL 4 PDFs (only when truly strong match!)
+    # 23. Generic retrieval in the book text, when it has any (only when truly strong match!)
     hits = search_passages(book, msg, top_k=2)
     if hits and hits[0][0] >= 2.5:
         best_src, best_txt = hits[0][1], hits[0][2]

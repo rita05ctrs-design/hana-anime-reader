@@ -760,32 +760,13 @@ def build_study_guide(segments, chapters):
         ],
     }
 
-def build_reference_corpus():
-    corpus = []
-    resume = json.load(open(os.path.join(EXTRACTED_DIR, "resume.json"), encoding="utf-8"))
-    for i, txt in enumerate(resume["pages"]):
-        corpus.append({"source": f"Résumé (p.{i+1})", "text": txt})
-
-    analyse = json.load(open(os.path.join(EXTRACTED_DIR, "analyse_split.json"), encoding="utf-8"))
-    for i, p in enumerate(analyse["pages"]):
-        if p["text"].strip():
-            corpus.append({"source": f"Analyse lePetitLittéraire (p.{i+1})", "text": p["text"]})
-
-    interp = json.load(open(os.path.join(EXTRACTED_DIR, "interpretation_split.json"), encoding="utf-8"))
-    for i, p in enumerate(interp["pages"]):
-        if p["text"].strip():
-            corpus.append({"source": f"Interprétation Hesselfeld (p.{i+1})", "text": p["text"]})
-
-    return corpus
-
 if __name__ == "__main__":
     segments = build_play_segments()
     chapters = build_chapters(segments)
     study = build_study_guide(segments, chapters)
-    corpus = build_reference_corpus()
 
-    # The play is under copyright: its text is only used here to build the study
-    # guide and must never be written to the published book file.
+    # The play and the published analyses are under copyright: their text must never
+    # be written to the published book file.
     for phase in study["phases"]:
         phase.pop("jump_index", None)
 
@@ -802,7 +783,7 @@ if __name__ == "__main__":
         "chapters": [],
         "segments": [],
         "study": study,
-        "reference_corpus": corpus,
+        "reference_corpus": [],
         "chat_suggestions": [
             "Résume-moi toute la pièce en 30 secondes",
             "Explique le titre « Le Dieu du carnage »",
