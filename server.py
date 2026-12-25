@@ -670,7 +670,9 @@ def api_list_books(x_client_id: Optional[str] = Header(default=None)):
     for path in sorted(BOOKS_DIR.glob("*.json")):
         try:
             b = load_book(path.stem, None)
-            if b.get("pending_ocr") or len(b.get("segments", [])) == 0:
+            # Study-only books (text_included: false) have no segments on purpose
+            has_text = len(b.get("segments", [])) > 0
+            if b.get("pending_ocr") or not (has_text or b.get("text_included") is False):
                 continue
             seen_ids.add(b["id"])
             books.append({
@@ -1738,13 +1740,13 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
 
     # 2. Natural Conversational Replies (Greetings, How are you, Identity, Thanks, Compliments, Stress, Bye)
     if has_any(q, ["ca va", "tu vas bien", "comment vas tu", "comment tu vas", "la forme", "quoi de neuf"]):
-        r = f"Je vais super bien, merci de demander ! 🌸 Et toi, comment tu te sens ? Si tu veux, on peut lire **Le Dieu du carnage** ensemble, faire un petit résumé ultra-simple, ou je peux même t'interroger comme pour un vrai examen !"
-        spoken = "Je vais super bien, merci de demander ! Et toi, comment tu te sens ? Si tu veux, on peut lire Le Dieu du carnage ensemble, faire un résumé ultra simple, ou je peux t'interroger pour ton examen !"
+        r = f"Je vais super bien, merci de demander ! 🌸 Et toi, comment tu te sens ? Si tu veux, on peut réviser **Le Dieu du carnage** ensemble, faire un petit résumé ultra-simple, ou je peux même t'interroger comme pour un vrai examen !"
+        spoken = "Je vais super bien, merci de demander ! Et toi, comment tu te sens ? Si tu veux, on peut réviser Le Dieu du carnage ensemble, faire un résumé ultra simple, ou je peux t'interroger pour ton examen !"
         return r, spoken, "happy"
 
     if has_any(q, ["qui es tu", "comment tu t appelles", "ton prenom", "ton nom", "presente toi", "tu es qui", "tu fais quoi", "tu sers a quoi"]):
-        r = f"Je suis **{char_name}**, ta compagne d'anime 3D ! 🌸 Je peux te lire **Le Dieu du carnage** (ou n'importe quel PDF que tu importes), t'expliquer n'importe quel personnage ou symbole super simplement, et même t'interroger pour que tu cartonnes à ton examen !"
-        spoken = f"Je suis {char_name}, ta compagne d'anime en 3D ! Je peux te lire Le Dieu du carnage à voix haute, t'expliquer les personnages et les symboles super simplement, et t'interroger pour que tu réussisses ton examen !"
+        r = f"Je suis **{char_name}**, ta compagne d'anime 3D ! 🌸 Je peux te lire les fiches du **Dieu du carnage** (ou n'importe quel PDF que tu importes), t'expliquer n'importe quel personnage ou symbole super simplement, et même t'interroger pour que tu cartonnes à ton examen !"
+        spoken = f"Je suis {char_name}, ta compagne d'anime en 3D ! Je peux te lire les fiches du Dieu du carnage à voix haute, t'expliquer les personnages et les symboles super simplement, et t'interroger pour que tu réussisses ton examen !"
         return r, spoken, "happy"
 
     if has_any(q, ["merci", "trop mignonne", "tu es mignonne", "je t aime", "tu es geniale", "tu es super", "bravo", "trop forte", "trop bien", "j adore", "stylee", "trop belle"]):
@@ -1868,6 +1870,13 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
                 + "Tu veux que je t'analyse une réplique précise de cette page ?"
             )
             spoken = f"À la page {pnum}, nous sommes dans {phase or 'la pièce'}. Voici le début de la scène : {preview[:220]}"
+            return r, spoken, "relaxed"
+        if book.get("text_included") is False:
+            r = (
+                f"Le texte de la pièce n'est pas inclus ici, car il est protégé par le droit d'auteur : je ne peux pas citer la **page {pnum}**.\n\n"
+                "Ajoute ton propre PDF pour que je le lise, ou décris-moi la scène et je t'aide à l'analyser !"
+            )
+            spoken = f"Le texte de la pièce n'est pas inclus ici, je ne peux donc pas citer la page {pnum}. Ajoute ton propre PDF, ou décris-moi la scène et je t'aide à l'analyser !"
             return r, spoken, "relaxed"
 
     # 5. Author & Context (Yasmina Reza, publication date, Polanski film Carnage)
@@ -2125,6 +2134,9 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
 
     # 22. Current page question (word-boundary safe: "difficile" will NOT match "ici"!)
     if has_any(q, ["ou on en est", "cette page", "passage actuel", "explique ce passage", "on est ou"]):
+        if not current_text and book.get("text_included") is False:
+            r = "Le texte de la pièce n'est pas inclus ici, je ne vois donc pas de passage ouvert. Recopie-moi la réplique ou décris la scène, et je t'aide à l'analyser !"
+            return r, r, "relaxed"
         snippet = current_text[:220] if current_text else "Nous sommes au début de la pièce."
         r = f"Nous sommes actuellement à la **page {current_page}** :\n\n> « *{snippet}* »\n\nÀ ce stade, observe comment le ton et le rapport de force évoluent entre les deux couples ! Pose-moi une question précise sur une réplique ou un personnage si tu veux qu'on l'analyse."
         spoken = f"Nous sommes actuellement à la page {current_page}. Ici, observe bien comment la tension monte entre les personnages et comment le langage révèle leurs vrais sentiments !"

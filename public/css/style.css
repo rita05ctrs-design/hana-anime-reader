@@ -4091,3 +4091,8 @@ button.fc-tap-cue:hover { background: var(--accent-soft); }
   .transport-extras .btn-pill { padding-left: 9px; padding-right: 9px; }
   .play-btn { padding-left: 14px; padding-right: 14px; }
 }
+
+.notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.icon-btn:disabled, .mob-ctrl-btn:disabled, .btn-pill:disabled,
+.book-tools select:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
+.mob-page-badge.hidden { display: none; }

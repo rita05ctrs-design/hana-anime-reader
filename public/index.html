@@ -8,13 +8,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
   <title>Hana Studio · Lectrice anime 3D pour lire et réviser</title>
-  <meta name="description" content="Hana, ta lectrice anime 3D, lit Le Dieu du carnage et tes PDF à voix haute, avec sous-titres synchronisés, fiches, flashcards et quiz pour réviser." />
+  <meta name="description" content="Hana, ta lectrice anime 3D, lit tes PDF à voix haute avec sous-titres synchronisés, et t’aide à réviser Le Dieu du carnage : fiches, flashcards et quiz." />
   <link rel="canonical" href="__ORIGIN__/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Hana Studio" />
   <meta property="og:locale" content="fr_FR" />
   <meta property="og:title" content="Hana Studio · Lectrice anime 3D pour lire et réviser" />
-  <meta property="og:description" content="Hana, ta lectrice anime 3D, lit Le Dieu du carnage et tes PDF à voix haute, avec sous-titres synchronisés, fiches, flashcards et quiz pour réviser." />
+  <meta property="og:description" content="Hana, ta lectrice anime 3D, lit tes PDF à voix haute avec sous-titres synchronisés, et t’aide à réviser Le Dieu du carnage : fiches, flashcards et quiz." />
   <meta property="og:url" content="__ORIGIN__/" />
   <meta property="og:image" content="__ORIGIN__/img/og-hana.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D94B6A'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
   <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/css/style.css?v=14" />
+  <link rel="stylesheet" href="/css/style.css?v=15" />
   <script type="importmap">
     {
       "imports": {
@@ -290,7 +290,7 @@
                 </span>
               </div>
               <div class="subtitle-controls">
-                <span class="mob-page-badge" id="mob-page-badge">p. 8</span>
+                <span class="mob-page-badge" id="mob-page-badge"></span>
                 <button class="sub-mini-btn" id="btn-sub-smaller" type="button" aria-label="Réduire les sous-titres" title="Réduire les sous-titres">A-</button>
                 <button class="sub-mini-btn" id="btn-sub-larger" type="button" aria-label="Agrandir les sous-titres" title="Agrandir les sous-titres">A+</button>
                 <button class="sub-mini-btn" id="btn-sub-hide" type="button" aria-label="Masquer les sous-titres" title="Masquer les sous-titres">✕</button>
@@ -325,8 +325,8 @@
       <!-- Desktop Playback Transport Controls -->
       <div class="transport-dock">
         <div class="progress-row">
-          <span class="phase-label" id="current-phase-label">Page 8 · Présentation des personnages</span>
-          <span id="progress-stats" style="font-variant-numeric:tabular-nums;">0 / 0 · 0%</span>
+          <span class="phase-label" id="current-phase-label">Chargement…</span>
+          <span id="progress-stats" style="font-variant-numeric:tabular-nums;"></span>
         </div>
         <div class="progress-bar-wrap">
           <input type="range" id="book-scrubber" class="scrubber" min="0" max="100" value="0" aria-label="Position dans le livre" />
@@ -338,7 +338,7 @@
             </button>
             <button id="btn-play" class="play-btn" title="Lire / Pause (Espace)">
               <span id="play-icon">▶</span>
-              <span id="play-label">Lire le livre</span>
+              <span id="play-label">Lire</span>
             </button>
             <button id="btn-next" class="icon-btn" title="Réplique suivante (→)" aria-label="Suivant">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
@@ -617,6 +617,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=14"></script>
+  <script type="module" src="/js/app.js?v=15"></script>
 </body>
 </html>

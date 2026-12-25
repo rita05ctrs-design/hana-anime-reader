@@ -784,17 +784,23 @@ if __name__ == "__main__":
     study = build_study_guide(segments, chapters)
     corpus = build_reference_corpus()
 
+    # The play is under copyright: its text is only used here to build the study
+    # guide and must never be written to the published book file.
+    for phase in study["phases"]:
+        phase.pop("jump_index", None)
+
     book = {
         "id": "le-dieu-du-carnage",
         "title": "Le Dieu du carnage",
         "author": "Yasmina Reza",
-        "pdf_file": "texte.pdf",
-        "has_pdf": True,
-        "is_spread_pdf": True,
+        "pdf_file": None,
+        "has_pdf": False,
+        "is_spread_pdf": False,
+        "text_included": False,
         "num_pages": max((s["page"] for s in segments), default=78) - 7,
-        "num_segments": len(segments),
-        "chapters": chapters,
-        "segments": segments,
+        "num_segments": 0,
+        "chapters": [],
+        "segments": [],
         "study": study,
         "reference_corpus": corpus,
         "chat_suggestions": [
@@ -812,7 +818,7 @@ if __name__ == "__main__":
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(book, f, ensure_ascii=False, indent=2)
 
-    print(f"Built {out_path}: {len(segments)} segments across pages {segments[0]['page']}..{segments[-1]['page']}")
+    print(f"Built {out_path} without the play text. Source: {len(segments)} segments across pages {segments[0]['page']}..{segments[-1]['page']}")
     print("Chapters:", [(c["title"], c["page"], c["start_index"]) for c in chapters])
     print("Sample first 5 segments:")
     for s in segments[:5]:

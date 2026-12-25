@@ -506,7 +506,7 @@ function renderBookSelectors() {
           <span>${escapeHtml(b.title)}</span>
           ${b.is_private ? '<span class="book-priv-badge">🔒 Privé</span>' : ''}
         </div>
-        <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(b.author || 'Document PDF')} · ${b.num_pages} pages · ${b.num_segments} passages</div>
+        <div style="font-size:12px;color:var(--ink-muted);">${escapeHtml(b.author || 'Document PDF')} · ${b.num_segments ? `${b.num_pages} pages · ${b.num_segments} passages` : 'Fiches, flashcards et quiz'}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
         <button class="btn-pill ${state.book && state.book.id === b.id ? 'primary' : ''}" data-open-book="${escapeHtml(b.id)}">
@@ -604,6 +604,7 @@ async function openBook(bookId) {
   renderStudySection();
   initChatWelcome();
   updateProgressUI(savedIdx);
+  updateReadingControls();
   updatePlayButtonUI();
   if (savedIdx > 0) scrollToSegment(savedIdx, 'auto');
   if (!restoredFromVault) {
@@ -625,6 +626,39 @@ function renderLoadError() {
     $('book-content').innerHTML = '<p style="color:var(--ink-muted);">Chargement du livre…</p>';
     loadLibrary();
   });
+}
+
+// Study-only book: fiches, flashcards and quiz, but no text to read aloud
+function isStudyOnly() {
+  return !!state.book && !state.book.segments?.length && !!state.book.study;
+}
+
+function renderStudyOnlyNotice(container) {
+  container.innerHTML = `
+    <div class="load-error">
+      <h2>${escapeHtml(state.book.title)}</h2>
+      <p>Le texte de l’œuvre est protégé par le droit d’auteur : il n’est pas inclus ici. Les fiches, les flashcards et le quiz sont tous là. Pour écouter le livre, ajoute ton propre PDF.</p>
+      <div class="notice-actions">
+        <button type="button" class="btn-pill primary" id="btn-notice-study">Ouvrir les fiches</button>
+        <button type="button" class="btn-pill" id="btn-notice-upload">Ajouter mon PDF</button>
+      </div>
+    </div>
+  `;
+  $('btn-notice-study').addEventListener('click', () => switchTab('study'));
+  $('btn-notice-upload').addEventListener('click', () => $('btn-quick-upload').click());
+}
+
+function updateReadingControls() {
+  const off = isStudyOnly();
+  for (const id of ['btn-prev', 'btn-next', 'mob-btn-prev', 'mob-btn-next', 'book-scrubber', 'mob-scrubber', 'phase-jump-select', 'book-search-input', 'btn-autoscroll']) {
+    if ($(id)) $(id).disabled = off;
+  }
+  if (off) {
+    $('current-phase-label').textContent = 'Fiches de révision';
+    $('progress-stats').textContent = '';
+    $('search-status').textContent = '';
+  }
+  $('mob-page-badge')?.classList.toggle('hidden', off);
 }
 
 function updatePdfAvailability() {
@@ -670,6 +704,10 @@ function markMatches(text, q) {
 
 function renderBookSegments(filterQuery = '') {
   const container = $('book-content');
+  if (isStudyOnly()) {
+    renderStudyOnlyNotice(container);
+    return;
+  }
   if (!state.book || !state.book.segments?.length) {
     container.innerHTML = '<p style="color:var(--ink-muted);">Aucun texte trouvé dans ce livre.</p>';
     return;
@@ -987,6 +1025,10 @@ function togglePlayPause() {
     updatePlayButtonUI();
     return;
   }
+  if (isStudyOnly()) {
+    startFullAudioSummary();
+    return;
+  }
   startReadingFrom(state.currentIndex);
 }
 
@@ -996,7 +1038,7 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="curren
 function updatePlayButtonUI() {
   const isPlaying = tts.playing && !tts.paused;
   const started = tts.paused || state.currentIndex > 0;
-  for (const [prefix, idle] of [['', 'Lire le livre'], ['mob-', 'Lire']]) {
+  for (const [prefix, idle] of [['', isStudyOnly() ? 'Lire le résumé' : 'Lire le livre'], ['mob-', 'Lire']]) {
     $(`${prefix}play-icon`).innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
     $(`${prefix}play-label`).textContent = isPlaying ? 'Pause' : (started ? 'Reprendre' : idle);
   }
