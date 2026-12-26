@@ -24,7 +24,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23D94B6A'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif' font-weight='bold'%3E%E8%8A%B1%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
   <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/css/style.css?v=15" />
+  <link rel="stylesheet" href="/css/style.css?v=16" />
   <script type="importmap">
     {
       "imports": {
@@ -37,8 +37,8 @@
   <link rel="modulepreload" href="/vendor/three/three.core.js" />
   <link rel="modulepreload" href="/vendor/three/three.module.js" />
   <link rel="modulepreload" href="/vendor/three-vrm/three-vrm.module.min.js" />
-  <link rel="modulepreload" href="/js/vrm-stage.js?v=9" />
-  <link rel="modulepreload" href="/js/tts-player.js?v=13" />
+  <link rel="modulepreload" href="/js/vrm-stage.js?v=10" />
+  <link rel="modulepreload" href="/js/tts-player.js?v=14" />
 </head>
 <body class="luxe-dark">
   <script>
@@ -72,6 +72,7 @@
       <button id="btn-theme-toggle" class="btn-pill icon-only-pill" title="Passer du thème sombre au thème clair" aria-label="Changer de thème">
         <svg class="ico ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg class="ico ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span>Thème</span>
       </button>
       <button id="btn-fx-toggle" aria-expanded="false" aria-controls="fx-popover" type="button" aria-label="Style, effets et signature" class="btn-pill" title="Style, effets visuels, heure &amp; signature">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
@@ -89,9 +90,9 @@
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>
         <span>Mobile</span>
       </button>
-      <button id="btn-quick-upload" type="button" aria-label="Importer un PDF" class="btn-pill" title="Importer un livre ou un cours en PDF">
+      <button id="btn-quick-upload" type="button" aria-label="Importer un document" class="btn-pill" title="Importer un livre ou un cours">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6m-3 3h6"/></svg>
-        <span>Ajouter un PDF</span>
+        <span>Importer</span>
       </button>
       <button id="btn-quick-summary-audio" class="btn-pill primary" title="Hana résume le livre à voix haute">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
@@ -155,7 +156,7 @@
             <button type="button" class="sub-mini-btn" id="btn-fx-close" title="Fermer" aria-label="Fermer">✕</button>
           </div>
 
-          <div class="fx-char-row" role="group" aria-label="Personnage &amp; Cadrage">
+          <div class="fx-char-row fx-dup" role="group" aria-label="Personnage &amp; Cadrage">
             <button type="button" class="fx-style-btn active" data-model="/models/AvatarSample_B.vrm" data-char-name="Hana">Hana</button>
             <button type="button" class="fx-style-btn" data-model="/models/Sendagaya_Shino.vrm" data-char-name="Shino">Shino</button>
             <button type="button" class="fx-style-btn" data-model="/models/AvatarSample_A.vrm" data-char-name="Yui">Yui</button>
@@ -183,7 +184,7 @@
           <div class="fx-clock-box">
             <div class="fx-clock-top">
               <span id="fx-clock-readout">🕒 Temps réel</span>
-              <button type="button" class="sub-mini-btn" id="btn-clock-live" title="Revenir à ton heure réelle">Heure réelle</button>
+              <button type="button" class="sub-mini-btn fx-dup" id="btn-clock-live" title="Revenir à ton heure réelle">Heure réelle</button>
             </div>
             <input type="range" id="slider-clock-preview" class="fx-clock-range" min="0" max="23.5" step="0.5" value="14" aria-label="Tester une heure de la journée" />
             <div class="fx-clock-ticks">
@@ -196,9 +197,9 @@
             </div>
           </div>
 
-          <div class="fx-divider"></div>
+          <div class="fx-divider fx-dup"></div>
 
-          <div class="fx-clock-box" style="margin-bottom:2px;">
+          <div class="fx-clock-box fx-dup" style="margin-bottom:2px;">
             <div class="fx-clock-top" style="margin-bottom:6px;">
               <span>Thème de l’interface</span>
             </div>
@@ -545,16 +546,26 @@
           </section>
 
           <section class="studio-section">
-            <h2>Mes livres PDF</h2>
-            <p class="muted">Ajoute un livre ou un cours. Le serveur de Hana lit le PDF pour en extraire le texte et en garde une copie liée à cet appareil ; elle n’apparaît pas chez les autres visiteurs. Une autre copie reste dans ce navigateur pour retrouver ton livre plus tard.</p>
+            <h2>Mes livres</h2>
+            <p class="muted">Ajoute un livre ou un cours. Le serveur de Hana lit le fichier pour en extraire le texte et en garde une copie liée à cet appareil ; elle n’apparaît pas chez les autres visiteurs. Une autre copie reste dans ce navigateur pour retrouver ton livre plus tard.</p>
 
             <div class="dropzone" id="pdf-dropzone" role="button" tabindex="0" aria-describedby="upload-status">
-              <input type="file" id="pdf-upload-input" tabindex="-1" aria-label="Fichier PDF" accept="application/pdf,.pdf" hidden />
+              <input type="file" id="pdf-upload-input" tabindex="-1" aria-label="Fichier à importer" accept=".pdf,.epub,.mobi,.fb2,.txt,.md,application/pdf,application/epub+zip,text/plain" hidden />
               <div style="font-size:28px;margin-bottom:6px;">📖</div>
-              <div style="font-weight:800;margin-bottom:4px;">Glisse un PDF ici ou clique pour le choisir</div>
-              <div style="font-size:12px;color:var(--ink-muted);">PDF texte ou scanné, 35 Mo maximum</div>
+              <div style="font-weight:800;margin-bottom:4px;">Glisse ton fichier ici ou clique pour le choisir</div>
+              <div style="font-size:12px;color:var(--ink-muted);">PDF, EPUB ou texte, 35 Mo max</div>
             </div>
             <div class="upload-status" id="upload-status" role="status"></div>
+
+            <details class="paste-box">
+              <summary>Ou colle un texte</summary>
+              <label for="paste-title">Titre</label>
+              <input type="text" id="paste-title" maxlength="80" placeholder="Ex : Mon cours d’histoire" autocomplete="off" />
+              <label for="paste-text">Ton texte</label>
+              <textarea id="paste-text" rows="6" placeholder="Colle ton texte ici…"></textarea>
+              <button type="button" id="btn-paste-import" class="btn-pill primary">Faire lire à Hana</button>
+            </details>
+            <p id="ai-notice" class="ai-notice" hidden></p>
 
             <div class="book-list" id="book-list"></div>
           </section>
@@ -617,6 +628,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/vendor/qr/qrcode.js"></script>
-  <script type="module" src="/js/app.js?v=15"></script>
+  <script type="module" src="/js/app.js?v=16"></script>
 </body>
 </html>

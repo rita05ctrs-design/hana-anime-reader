@@ -1,66 +1,80 @@
+// Microsoft now serves one same voice under the names Denise, Éloïse, Vivienne and Yvette, so each preset
+// uses a really different voice. pitch: raised by the voice engine, in Hz. shift: slight speed-up in the
+// browser that also makes the timbre younger (1 = untouched), compensated by a slower synthesis.
+// The first preset must match the TTSRequest defaults in server.py, which voices the first lines ahead.
 export const VOICE_PRESETS = [
   {
     id: 'hana-itsuki',
-    label: 'Itsuki · Anime, aiguë et vive',
-    voice: 'fr-BE-CharlineNeural',
-    tapeFactor: 1.20,
-    baseRateBoost: 2,
+    label: 'Hana · Anime, claire et vive',
+    voice: 'fr-FR-YvetteNeural',
+    pitch: 20,
+    shift: 1.08,
     badge: 'Par défaut',
-    desc: 'Voix française d’héroïne d’anime, mignonne et rapide à démarrer',
+    desc: 'La voix de Hana : jeune, souriante, facile à suivre longtemps',
   },
   {
     id: 'yui-ultra-kawaii',
     label: 'Yui · Très aiguë, kawaii',
     voice: 'fr-BE-CharlineNeural',
-    tapeFactor: 1.27,
-    baseRateBoost: 3,
+    pitch: 35,
+    shift: 1.14,
     badge: 'La plus aiguë',
-    desc: 'Encore plus haute et pétillante',
+    desc: 'Haute et pétillante, comme dans un dessin animé',
   },
   {
     id: 'eloise-douce-fr',
-    label: 'Éloïse · Douce et apaisante',
-    voice: 'fr-FR-EloiseNeural',
-    tapeFactor: 1.08,
-    baseRateBoost: 2,
+    label: 'Ariane · Douce et apaisante',
+    voice: 'fr-CH-ArianeNeural',
+    pitch: 8,
+    shift: 1.03,
     badge: 'Douce',
-    desc: 'Voix française jeune et tendre',
+    desc: 'Calme et tendre, bien pour le soir',
   },
   {
     id: 'shino-anime-joy',
-    label: 'Shino · Dynamique et souriante',
-    voice: 'fr-FR-DeniseNeural',
-    tapeFactor: 1.22,
-    baseRateBoost: 3,
-    badge: 'Énergique',
-    desc: 'Timbre français énergique, bon pour les dialogues',
+    label: 'Sylvie · Chaleureuse, du Québec',
+    voice: 'fr-CA-SylvieNeural',
+    pitch: 14,
+    shift: 1.06,
+    badge: 'Accent québécois',
+    desc: 'Souriante et énergique, avec un accent d’ailleurs',
   },
   {
     id: 'hana-ava-soft',
     label: 'Ava · Feutrée, cinéma',
     voice: 'en-US-AvaMultilingualNeural',
-    tapeFactor: 1.24,
-    baseRateBoost: 2,
+    pitch: 10,
+    shift: 1.05,
     badge: 'Cinéma',
     desc: 'Timbre très doux, un peu plus long à démarrer',
   },
   {
     id: 'hana-natural-calm',
     label: 'Claire · Naturelle et posée',
-    voice: 'fr-BE-CharlineNeural',
-    tapeFactor: 1.0,
-    baseRateBoost: 2,
+    voice: 'fr-FR-YvetteNeural',
+    pitch: 0,
+    shift: 1,
     badge: 'Naturelle',
     desc: 'Voix non modifiée, reposante pour les longues sessions',
   },
 ];
 
 const CAST_VOICE_MAP = {
-  'VÉRONIQUE': { voice: 'fr-FR-DeniseNeural', tapeFactor: 1.12 },
-  'ANNETTE':   { voice: 'fr-BE-CharlineNeural', tapeFactor: 1.20 },
-  'MICHEL':    { voice: 'fr-FR-YvesNeural', tapeFactor: 1.0 },
-  'ALAIN':     { voice: 'fr-BE-GerardNeural', tapeFactor: 1.0 },
+  'VÉRONIQUE': { voice: 'fr-CH-ArianeNeural', pitch: 0, shift: 1 },
+  'ANNETTE':   { voice: 'fr-BE-CharlineNeural', pitch: 12, shift: 1.04 },
+  'MICHEL':    { voice: 'fr-FR-YvesNeural', pitch: 0, shift: 1 },
+  'ALAIN':     { voice: 'fr-BE-GerardNeural', pitch: 0, shift: 1 },
 };
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+// The voice engine leaves almost a second of silence after each clip: move on after a short pause instead
+// (each clip also starts with 0.2 s of silence)
+export function pauseAfter(text) {
+  const end = (text || '').replace(/[\s"»”)]+$/, '').slice(-1);
+  if ('.!?…'.includes(end) && end) return 0.2;
+  return ',;:'.includes(end) && end ? 0.05 : 0.1;
+}
 
 // Listening preferences kept between visits
 const SETTINGS_KEY = 'hana_voice_settings_v1';
@@ -76,7 +90,7 @@ function loadSavedSettings(defaults) {
   }
 }
 
-function splitSentencesForStreaming(text) {
+export function splitSentencesForStreaming(text) {
   const clean = (text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const raw = clean.split(/(?<=[.!?…])\s+/).filter(Boolean);
@@ -87,7 +101,7 @@ function splitSentencesForStreaming(text) {
     const s = raw[i];
     if (chunks.length === 0) {
       chunks.push(s);
-    } else if (chunks.length > 1 && (chunks[chunks.length - 1].length + s.length < 135)) {
+    } else if (chunks.length > 1 && (chunks[chunks.length - 1].length + s.length < 220)) {
       chunks[chunks.length - 1] += ' ' + s;
     } else {
       chunks.push(s);
@@ -148,6 +162,7 @@ export class NeuralTTSPlayer {
 
     this.cache = new Map();
     this.activeWords = [];
+    this._clipEnd = null;
     this.lastWordIdx = -1;
     this.playing = false;
     this.paused = false;
@@ -161,18 +176,8 @@ export class NeuralTTSPlayer {
     this._resumeWaiter = null;
     this._errorToken = -1;
 
-    this.audio.addEventListener('ended', () => {
-      if (!this.playing) return;
-      if (this._streamQueue.length > 0) {
-        this._playNextStreamChunk(this._playToken);
-        return;
-      }
-      this.playing = false;
-      this.paused = false;
-      this._stopSyncLoop();
-      this.onAudioLevel(0);
-      this.onEnd(this._currentMeta, false);
-    });
+    // Backup for the sync loop, which the browser freezes when the tab is hidden
+    this.audio.addEventListener('ended', () => this._clipFinished());
 
     this.audio.addEventListener('error', () => {
       if (!this.playing || this._starting || this._usingBrowserVoice) return;
@@ -182,6 +187,20 @@ export class NeuralTTSPlayer {
       this.onAudioLevel(0);
       this.onEnd(this._currentMeta, true);
     });
+  }
+
+  _clipFinished() {
+    if (!this.playing) return;
+    this._clipEnd = null;
+    this._stopSyncLoop();
+    this.onAudioLevel(0);
+    if (this._streamQueue.length > 0) {
+      this._playNextStreamChunk(this._playToken);
+      return;
+    }
+    this.playing = false;
+    this.paused = false;
+    this.onEnd(this._currentMeta, false);
   }
 
   getPreset() {
@@ -214,70 +233,41 @@ export class NeuralTTSPlayer {
     }
   }
 
-  _computeProsody(text, isNarration) {
-    if (!this.settings.dynamicProsody) return { rateDelta: 0 };
-    const t = (text || '').trim();
-    const low = t.toLowerCase();
-    if (isNarration && /silence|flottement|temps|long/.test(low)) return { rateDelta: -6 };
-    if (isNarration) return { rateDelta: -2 };
-    if (/!/.test(t) && /merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi/.test(low)) return { rateDelta: 6 };
-    if (/!/.test(t)) return { rateDelta: 4 };
-    if (/\?/.test(t)) return { rateDelta: 2 };
-    if (/pleure|triste|pauvre|désolé|malheur/.test(low)) return { rateDelta: -5 };
-    return { rateDelta: 0 };
-  }
-
-  _resolveVoiceParams(text, speaker, isNarration = false) {
-    const preset = this.getPreset();
-    let voice = preset.voice;
-    let tapeFactor = preset.tapeFactor ?? 1.20;
-    let ratePct = Math.round((this.settings.rate - 1.0) * 100) + (preset.baseRateBoost || 0);
-
+  _resolveVoiceParams(speaker, isNarration = false) {
+    const usePro = this.settings.provider !== 'edge' && Boolean((this.settings.apiKey || '').trim());
+    let cfg = this.getPreset();
     if (this.settings.castMode && !isNarration && speaker) {
       const upper = speaker.toUpperCase();
-      for (const [key, cfg] of Object.entries(CAST_VOICE_MAP)) {
-        if (upper.includes(key)) {
-          voice = cfg.voice;
-          tapeFactor = cfg.tapeFactor;
-          break;
-        }
-      }
+      cfg = Object.entries(CAST_VOICE_MAP).find(([name]) => upper.includes(name))?.[1] || cfg;
     }
 
-    // Smooth analog tape pitch adjustment from user slider (zero robotic buzz!)
     const offset = this.settings.pitchOffset || 0;
-    if (offset !== 0) {
-      tapeFactor = tapeFactor + offset * 0.024;
-    }
-    tapeFactor = Number(Math.max(0.88, Math.min(1.42, tapeFactor)).toFixed(3));
-
-    const prosody = this._computeProsody(text, isNarration);
-    ratePct += prosody.rateDelta;
-
-    const rateClamped = Math.max(-40, Math.min(75, Math.round(ratePct)));
-    const rateStr = `${rateClamped >= 0 ? '+' : ''}${rateClamped}%`;
-
-    const usePro = this.settings.provider !== 'edge' && Boolean((this.settings.apiKey || '').trim());
+    const shift = usePro ? 1 : Number(clamp(cfg.shift + offset * 0.012, 0.92, 1.3).toFixed(3));
+    const pitchHz = clamp(cfg.pitch + offset * 4, -40, 50);
+    const ratePct = clamp(Math.round(((this.settings.rate * 1.02) / shift - 1) * 100), -40, 75);
+    const signed = (v) => `${v >= 0 ? '+' : ''}${v}`;
 
     return {
       provider: usePro ? this.settings.provider : 'edge',
       apiKey: usePro ? this.settings.apiKey.trim() : '',
       customVoiceId: usePro ? (this.settings.customVoiceId || '').trim() : '',
-      voice,
-      rateStr,
-      pitchStr: '+0Hz',
-      tapeFactor,
+      voice: cfg.voice,
+      rateStr: `${signed(ratePct)}%`,
+      pitchStr: `${signed(pitchHz)}Hz`,
+      expressive: this.settings.dynamicProsody,
+      narration: isNarration,
+      shift,
     };
   }
 
   _cacheKey(text, p) {
-    return `v5|${p.provider}|${p.customVoiceId}|${p.voice}|${p.rateStr}|${p.tapeFactor}|${text}`;
+    return [p.provider, p.customVoiceId, p.voice, p.rateStr, p.pitchStr, p.expressive, p.narration, p.shift, text].join('|');
   }
 
   async fetchTTS(text, speaker = null, isNarration = false) {
     const clean = (text || '').trim();
     if (!clean) return null;
-    const p = this._resolveVoiceParams(clean, speaker, isNarration);
+    const p = this._resolveVoiceParams(speaker, isNarration);
     const key = this._cacheKey(clean, p);
 
     if (this.cache.has(key)) {
@@ -288,12 +278,14 @@ export class NeuralTTSPlayer {
       const resp = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout?.(30000),
         body: JSON.stringify({
           text: clean,
           voice: p.voice,
           rate: p.rateStr,
           pitch: p.pitchStr,
-          tape_factor: p.tapeFactor,
+          expressive: p.expressive,
+          narration: p.narration,
           provider: p.provider,
           api_key: p.apiKey || null,
           custom_voice_id: p.customVoiceId || null,
@@ -317,7 +309,8 @@ export class NeuralTTSPlayer {
         audioUrl,
         isBlob,
         words: data.words || [],
-        duration: data.duration || 0,
+        estimated: !!data.estimated,
+        shift: p.shift,
       };
     })();
 
@@ -413,6 +406,11 @@ export class NeuralTTSPlayer {
       this.onAudioLevel(level);
 
       const t = this.audio.currentTime;
+      if (this._clipEnd !== null && t >= this._clipEnd && !this.audio.paused) {
+        this.audio.pause();
+        this._clipFinished();
+        return;
+      }
       if (this.activeWords.length > 0) {
         let idx = -1;
         for (let i = 0; i < this.activeWords.length; i++) {
@@ -493,18 +491,34 @@ export class NeuralTTSPlayer {
         if (token !== this._playToken) return;
       }
 
-      this.activeWords = result.words || [];
+      this.activeWords = result.words;
+      this._clipEnd = null;
       this._usingBrowserVoice = false;
       this._ensureAudioGraph();
 
       this.audio.volume = this.settings.volume;
       this._starting = true;
       this.audio.src = result.audioUrl;
+      // Loading a clip resets the speed to defaultPlaybackRate
+      this.audio.defaultPlaybackRate = result.shift;
+      this.audio.playbackRate = result.shift;
+      this.audio.preservesPitch = false;
+      this.audio.webkitPreservesPitch = false;
       this.onStart(meta, this.activeWords);
 
       await this.audio.play();
       if (token !== this._playToken) return;
       this._starting = false;
+      const last = this.activeWords[this.activeWords.length - 1];
+      if (last && result.estimated) {
+        // Studio voices give no word timings: stretch the estimate over the real length
+        const scale = Number.isFinite(this.audio.duration) ? (this.audio.duration - 0.1) / (last.start + last.duration) : 1;
+        result.words = result.words.map((w) => ({ ...w, start: w.start * scale, duration: w.duration * scale }));
+        result.estimated = false;
+        this.activeWords = result.words;
+      } else if (last && result.shift) {
+        this._clipEnd = last.start + last.duration + pauseAfter(clean);
+      }
       this._startSyncLoop(token);
     } catch (err) {
       if (token !== this._playToken) return;

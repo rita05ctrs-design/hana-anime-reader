@@ -1,16 +1,16 @@
 import os
 import re
-import io
 import json
 import time
-import wave
 import base64
 import shutil
 import hashlib
 import asyncio
-import tempfile
+import logging
 import subprocess
+import textwrap
 import unicodedata
+from collections import deque
 from pathlib import Path
 from typing import Optional
 
@@ -21,24 +21,13 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Query, He
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-HAS_FFMPEG = bool(shutil.which("ffmpeg"))
+import hana_ai
+from hana_books import IMPORT_SUFFIXES, MAX_PAGES, build_book, find_note, find_passages, page_blocks, to_pdf
+
 HAS_TESSERACT = bool(shutil.which("tesseract"))
-
-try:
-    import numpy as np
-    import miniaudio
-    HAS_TAPE_DSP = True
-except Exception:
-    HAS_TAPE_DSP = False
-
-try:
-    import parselmouth
-    from parselmouth.praat import call as praat_call
-    HAS_ANIME_DSP = HAS_TAPE_DSP
-except Exception:
-    HAS_ANIME_DSP = False
+log = logging.getLogger("uvicorn.error")
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
@@ -54,20 +43,18 @@ for d in (PDF_DIR, BOOKS_DIR, USERS_DIR, TTS_CACHE_DIR, PAGE_CACHE_DIR):
 
 app = FastAPI(title="Hana · Lectrice Anime 3D")
 
+# Microsoft now answers with one same voice for Denise, Eloise, Vivienne and Yvette: only distinct voices are listed.
+# DEFAULT_VOICE and the TTSRequest defaults are the page's first preset (tts-player.js), so lines voiced ahead are reused.
+DEFAULT_VOICE = "fr-FR-YvetteNeural"
 ALLOWED_VOICES = {
+    DEFAULT_VOICE,
     "fr-BE-CharlineNeural",
     "fr-CH-ArianeNeural",
     "fr-CA-SylvieNeural",
-    "fr-FR-EloiseNeural",
-    "fr-FR-YvetteNeural",
-    "fr-FR-VivienneMultilingualNeural",
-    "fr-FR-DeniseNeural",
     "en-US-AvaMultilingualNeural",
     "en-US-EmmaMultilingualNeural",
     "fr-FR-YvesNeural",
     "fr-BE-GerardNeural",
-    "fr-FR-HenriNeural",
-    "fr-FR-RemyMultilingualNeural",
 }
 
 _BOOK_CACHE: dict[tuple[str, str], dict] = {}
@@ -165,18 +152,15 @@ import urllib.error
 
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "fr-BE-CharlineNeural"
-    rate: str = "+2%"
-    pitch: str = "+0Hz"
-    tape_factor: float = 1.20       # Pure analog tape pitch+formant shift (1.0 = raw, 1.18-1.24 = Itsuki Nakano native French anime!)
-    anime_fx: bool = False
-    formant_ratio: float = 1.0
-    pitch_median: float = 240.0
-    pitch_range: float = 1.0
+    voice: str = DEFAULT_VOICE
+    rate: str = "-6%"
+    pitch: str = "+20Hz"
+    expressive: bool = True         # tone follows the punctuation and the mood of the sentence
+    narration: bool = False
     provider: str = "edge"          # "edge" | "elevenlabs" | "openai"
     api_key: Optional[str] = None
     custom_voice_id: Optional[str] = None
-    inline_audio: bool = True       # Return compressed MP3 inline in base64 (eliminates 2nd HTTP round-trip!)
+    inline_audio: bool = True       # MP3 in the answer itself: saves a second request
 
 
 def parse_rate_pct(rate: str) -> int:
@@ -191,15 +175,26 @@ def format_rate_pct(v: int) -> str:
     return f"{'+' if v >= 0 else ''}{v}%"
 
 
-def sanitize_rate(rate: str) -> str:
-    return format_rate_pct(parse_rate_pct(rate))
+def expressive_tone(text: str, narration: bool) -> tuple[int, int]:
+    """Changes in (rate %, pitch Hz) that keep a long reading from sounding flat."""
+    low = text.lower()
+    if narration and re.search(r"\b(silence|flottement|un temps|long temps)\b", low):
+        return -6, -4
+    if re.search(r"\b(pleur|triste|hélas|désolé|malheur)", low):
+        return -4, -5
+    end = low.rstrip(" »\"')")[-1:]
+    if end == "!":
+        return 3, 6
+    if end == "?":
+        return 1, 5
+    return 0, 0
 
 
 def sanitize_pitch(pitch: str) -> str:
     m = re.match(r"^([+-]?\d{1,2})Hz$", (pitch or "").strip(), re.IGNORECASE)
     if not m:
         return "+0Hz"
-    v = max(-20, min(20, int(m.group(1))))
+    v = max(-50, min(50, int(m.group(1))))
     return f"{'+' if v >= 0 else ''}{v}Hz"
 
 
@@ -231,7 +226,7 @@ def estimate_word_timings(text: str, total_duration: float) -> list:
     return out
 
 
-def synth_elevenlabs_sync(text: str, api_key: str, voice_id: str) -> tuple[bytes, float]:
+def synth_elevenlabs_sync(text: str, api_key: str, voice_id: str) -> bytes:
     vid = (voice_id or "").strip() or "EXAVITQu4vr4xnSDxMaL"  # Sarah (expressive warm female, multilingual v2.5)
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
     payload = json.dumps({
@@ -256,18 +251,10 @@ def synth_elevenlabs_sync(text: str, api_key: str, voice_id: str) -> tuple[bytes
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=25) as resp:
-        mp3_bytes = resp.read()
-    dur = max(0.8, len(text) / 14.5)
-    if HAS_TAPE_DSP:
-        try:
-            dec = miniaudio.decode(mp3_bytes, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=1, sample_rate=24000)
-            dur = len(dec.samples) / 24000.0
-        except Exception:
-            pass
-    return mp3_bytes, dur
+        return resp.read()
 
 
-def synth_openai_sync(text: str, api_key: str, voice_name: str, speed: float) -> tuple[bytes, float]:
+def synth_openai_sync(text: str, api_key: str, voice_name: str, speed: float) -> bytes:
     vname = (voice_name or "").strip() or "coral"
     url = "https://api.openai.com/v1/audio/speech"
     payload = json.dumps({
@@ -288,101 +275,7 @@ def synth_openai_sync(text: str, api_key: str, voice_name: str, speed: float) ->
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=25) as resp:
-        mp3_bytes = resp.read()
-    dur = max(0.8, len(text) / 14.5)
-    if HAS_TAPE_DSP:
-        try:
-            dec = miniaudio.decode(mp3_bytes, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=1, sample_rate=24000)
-            dur = len(dec.samples) / 24000.0
-        except Exception:
-            pass
-    return mp3_bytes, dur
-
-
-def transform_tape_anime_wav(mp3_bytes: bytes, tape_factor: float) -> bytes:
-    """Zero-buzz analog tape bandlimited FFT resampler: raises both pitch and vocal-tract formants with 100% phase coherence and ZERO robotic artifacts."""
-    sr = 24000
-    dec = miniaudio.decode(
-        mp3_bytes,
-        output_format=miniaudio.SampleFormat.SIGNED16,
-        nchannels=1,
-        sample_rate=sr,
-    )
-    pcm = np.frombuffer(dec.samples, dtype=np.int16).astype(np.float64) / 32768.0
-    if pcm.size < 256:
-        raise ValueError("Audio trop court")
-
-    factor = max(0.85, min(1.45, float(tape_factor)))
-    pad = min(512, pcm.size // 4)
-    padded = np.pad(pcm, (pad, pad), mode="reflect")
-    n_in = len(padded)
-    n_out = max(4, int(round(n_in / factor)))
-    if n_out % 2 == 1:
-        n_out += 1
-
-    spec = np.fft.rfft(padded)
-    k_out = n_out // 2 + 1
-    if k_out <= len(spec):
-        spec_out = spec[:k_out].copy()
-        taper_n = max(4, int(k_out * 0.02))
-        taper = 0.5 * (1.0 + np.cos(np.linspace(0.0, np.pi, taper_n)))
-        spec_out[-taper_n:] *= taper
-    else:
-        spec_out = np.zeros(k_out, dtype=np.complex128)
-        spec_out[: len(spec)] = spec
-
-    y_pad = np.fft.irfft(spec_out, n=n_out) * (n_out / n_in)
-    pad_out = int(round(pad / factor))
-    y = y_pad[pad_out : len(y_pad) - pad_out] if pad_out > 0 else y_pad
-
-    peak = float(np.max(np.abs(y))) if y.size else 1.0
-    if peak > 1e-6:
-        y = y * min(1.0, 0.92 / peak)
-
-    fade = min(140, y.size // 6)
-    if fade > 0:
-        ramp = np.linspace(0.0, 1.0, fade)
-        y[:fade] *= ramp
-        y[-fade:] *= ramp[::-1]
-
-    pcm16 = np.clip(y * 32767.0, -32768.0, 32767.0).astype(np.int16)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(pcm16.tobytes())
-    return buf.getvalue()
-
-
-def transform_tape_anime_mp3(mp3_bytes: bytes, tape_factor: float) -> bytes:
-    """Ultra-fast single-pass C-optimized FFmpeg analog tape resampler -> 64kbps mono MP3 (~10x smaller than WAV, zero robotic buzz!)."""
-    factor = max(0.85, min(1.45, float(tape_factor)))
-    af = (
-        f"asetrate=24000*{factor:.4f},"
-        f"aresample=24000:resampler=soxr,"
-        f"highpass=f=85,"
-        f"equalizer=f=3200:t=q:w=1.2:g=1.8,"
-        f"equalizer=f=7600:t=q:w=1.0:g=2.0,"
-        f"alimiter=limit=0.95"
-    )
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "mp3", "-i", "pipe:0",
-            "-af", af,
-            "-ac", "1", "-ar", "24000",
-            "-c:a", "libmp3lame", "-b:a", "64k",
-            "-f", "mp3", "pipe:1",
-        ],
-        input=mp3_bytes,
-        capture_output=True,
-        check=True,
-        timeout=15,
-    )
-    if len(proc.stdout) < 256:
-        raise ValueError("FFmpeg MP3 output vide")
-    return proc.stdout
+        return resp.read()
 
 
 _EDGE_CONNECTOR: Optional[aiohttp.TCPConnector] = None
@@ -396,7 +289,7 @@ def get_edge_connector() -> aiohttp.TCPConnector:
 
 
 async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
-    voices_to_try = [voice, voice, "fr-BE-CharlineNeural", "fr-FR-DeniseNeural"]
+    voices_to_try = [voice, voice, DEFAULT_VOICE, "fr-BE-CharlineNeural"]
     last_err = None
     connector = get_edge_connector()
     for idx, v in enumerate(voices_to_try):
@@ -422,236 +315,112 @@ async def synthesize_with_retry(text: str, voice: str, rate: str, pitch: str):
                         "duration": round(chunk["duration"] / 1e7, 3),
                     })
             if len(audio) > 100:
-                duration = round(words[-1]["start"] + words[-1]["duration"], 3) if words else 0.0
-                return bytes(audio), words, duration
+                return bytes(audio), words
         except Exception as e:
             last_err = e
             await asyncio.sleep(0.18 * (idx + 1))
     raise RuntimeError(f"Échec de synthèse vocale : {last_err}")
 
 
-async def _generate_edge_tts_cached(
-    text: str,
-    voice: str,
-    rate: str,
-    pitch: str,
-    tape_factor: float,
-    inline_audio: bool = True,
-) -> dict:
-    voice = voice if voice in ALLOWED_VOICES else "fr-BE-CharlineNeural"
-    synth_text = text
+async def cached_clip(signature: str, synthesize, inline_audio: bool, estimated: bool = False) -> dict:
+    """Returns the clip from the disk cache, or voices it with `synthesize` and keeps it."""
+    key = hashlib.sha256(signature.encode("utf-8")).hexdigest()[:24]
+    audio_path = TTS_CACHE_DIR / f"{key}.mp3"
+    meta_path = TTS_CACHE_DIR / f"{key}.json"
+    cached = audio_path.exists() and meta_path.exists()
+    if cached:
+        audio = audio_path.read_bytes()
+        words = json.loads(meta_path.read_text(encoding="utf-8"))["words"]
+    else:
+        audio, words = await synthesize()
+        if not cache_writes_left():
+            await asyncio.to_thread(prune_tts_cache)
+        audio_path.write_bytes(audio)
+        meta_path.write_text(json.dumps({"words": words}, ensure_ascii=False), encoding="utf-8")
+    clip = {
+        "audio_url": f"/cache/tts/{key}.mp3", "audio_mime": "audio/mpeg",
+        "words": words, "estimated": estimated, "cached": cached,
+    }
+    if inline_audio and len(audio) <= 320_000:
+        clip["audio_b64"] = base64.b64encode(audio).decode("ascii")
+    return clip
+
+
+async def edge_clip(req: TTSRequest, text: str) -> dict:
+    voice = req.voice if req.voice in ALLOWED_VOICES else DEFAULT_VOICE
     if voice.startswith("en-US-"):
         if len(text.split()) <= 3:
-            voice = "fr-BE-CharlineNeural"
+            voice = DEFAULT_VOICE  # too short for a multilingual voice to recognise French
         else:
-            synth_text = prep_multilingual_french(text)
-
-    tape_factor = round(max(0.85, min(1.45, float(tape_factor))), 3)
-    can_tape = HAS_FFMPEG or HAS_TAPE_DSP
-    use_tape = bool(can_tape and abs(tape_factor - 1.0) > 0.012)
-
-    target_speed = max(0.60, min(1.75, 1.0 + parse_rate_pct(rate) / 100.0))
-    if use_tape:
-        edge_rate = format_rate_pct(round((target_speed / tape_factor - 1.0) * 100))
-        edge_pitch = "+0Hz"
-    else:
-        edge_rate = sanitize_rate(rate)
-        edge_pitch = sanitize_pitch(pitch)
-
-    use_mp3_tape = bool(use_tape and HAS_FFMPEG)
-    ext = "mp3" if (not use_tape or use_mp3_tape) else "wav"
-    mime = "audio/mpeg" if ext == "mp3" else "audio/wav"
-
-    cache_sig = (
-        f"v5_tape_{ext}|{voice}|{edge_rate}|{tape_factor}|{synth_text}"
-        if use_tape
-        else f"v5_raw|{voice}|{edge_rate}|{edge_pitch}|{synth_text}"
+            text = prep_multilingual_french(text)
+    faster, higher = expressive_tone(text, req.narration) if req.expressive else (0, 0)
+    rate = format_rate_pct(parse_rate_pct(req.rate) + faster)
+    pitch = sanitize_pitch(f"{int(sanitize_pitch(req.pitch)[:-2]) + higher:+d}Hz")
+    return await cached_clip(
+        f"v6|{voice}|{rate}|{pitch}|{text}",
+        lambda: synthesize_with_retry(text, voice, rate, pitch),
+        req.inline_audio,
     )
-    key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
-    audio_path = TTS_CACHE_DIR / f"{key}.{ext}"
-    meta_path = TTS_CACHE_DIR / f"{key}.json"
-
-    if audio_path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        resp = {
-            "audio_url": f"/cache/tts/{key}.{ext}",
-            "audio_mime": mime,
-            "words": meta.get("words", []),
-            "duration": meta.get("duration", 0),
-            "anime_dsp": use_tape,
-            "cached": True,
-        }
-        if inline_audio:
-            raw = audio_path.read_bytes()
-            if len(raw) <= 320_000:
-                resp["audio_b64"] = base64.b64encode(raw).decode("ascii")
-        return resp
-
-    mp3_bytes, words, duration = await synthesize_with_retry(synth_text, voice, edge_rate, edge_pitch)
-
-    out_bytes = mp3_bytes
-    if use_tape:
-        try:
-            if use_mp3_tape:
-                out_bytes = await asyncio.to_thread(transform_tape_anime_mp3, mp3_bytes, tape_factor)
-            else:
-                out_bytes = await asyncio.to_thread(transform_tape_anime_wav, mp3_bytes, tape_factor)
-            words = [
-                {
-                    "text": w["text"],
-                    "start": round(w["start"] / tape_factor, 3),
-                    "duration": round(w["duration"] / tape_factor, 3),
-                }
-                for w in words
-            ]
-            duration = round(duration / tape_factor, 3)
-        except Exception:
-            ext = "mp3"
-            mime = "audio/mpeg"
-            audio_path = TTS_CACHE_DIR / f"{key}.mp3"
-            out_bytes = mp3_bytes
-            use_tape = False
-
-    if not cache_writes_left():
-        await asyncio.to_thread(prune_tts_cache)
-    audio_path.write_bytes(out_bytes)
-    meta_path.write_text(json.dumps({"words": words, "duration": duration}, ensure_ascii=False), encoding="utf-8")
-
-    resp = {
-        "audio_url": f"/cache/tts/{key}.{ext}",
-        "audio_mime": mime,
-        "words": words,
-        "duration": duration,
-        "anime_dsp": use_tape,
-        "cached": False,
-    }
-    if inline_audio and len(out_bytes) <= 320_000:
-        resp["audio_b64"] = base64.b64encode(out_bytes).decode("ascii")
-    return resp
 
 
 @app.post("/api/tts")
 async def api_tts(req: TTSRequest):
-    text = re.sub(r"\s+", " ", (req.text or "").strip())
+    text = hana_ai.speakable(req.text or "")[:2200]
     if not text:
         raise HTTPException(status_code=400, detail="Texte vide")
-    if len(text) > 2200:
-        text = text[:2200]
 
-    # Optional Ultra-Anime Studio providers (ElevenLabs / OpenAI gpt-4o-mini-tts)
-    if req.provider in ("elevenlabs", "openai") and req.api_key and req.api_key.strip():
-        vid = (req.custom_voice_id or "").strip() or ("EXAVITQu4vr4xnSDxMaL" if req.provider == "elevenlabs" else "coral")
-        speed_val = 1.0 + parse_rate_pct(req.rate) / 100.0
-        cache_sig = f"pro|{req.provider}|{vid}|{round(speed_val, 2)}|{text}"
-        key = hashlib.sha256(cache_sig.encode("utf-8")).hexdigest()[:24]
-        mp3_path = TTS_CACHE_DIR / f"{key}.mp3"
-        meta_path = TTS_CACHE_DIR / f"{key}.json"
-        if mp3_path.exists() and meta_path.exists():
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            raw = mp3_path.read_bytes()
-            resp = {"audio_url": f"/cache/tts/{key}.mp3", "audio_mime": "audio/mpeg", "words": meta.get("words", []), "duration": meta.get("duration", 0), "cached": True}
-            if req.inline_audio and len(raw) <= 320_000:
-                resp["audio_b64"] = base64.b64encode(raw).decode("ascii")
-            return resp
-        try:
+    # Optional studio voices, with the visitor's own key
+    api_key = (req.api_key or "").strip()
+    if req.provider in ("elevenlabs", "openai") and api_key:
+        voice_id = (req.custom_voice_id or "").strip()
+        speed = 1.0 + parse_rate_pct(req.rate) / 100.0
+
+        async def synthesize():
             if req.provider == "elevenlabs":
-                mp3_bytes, dur = await asyncio.to_thread(synth_elevenlabs_sync, text, req.api_key, vid)
+                audio = await asyncio.to_thread(synth_elevenlabs_sync, text, api_key, voice_id)
             else:
-                mp3_bytes, dur = await asyncio.to_thread(synth_openai_sync, text, req.api_key, vid, speed_val)
-            words = estimate_word_timings(text, dur)
-            mp3_path.write_bytes(mp3_bytes)
-            meta_path.write_text(json.dumps({"words": words, "duration": round(dur, 3)}, ensure_ascii=False), encoding="utf-8")
-            resp = {"audio_url": f"/cache/tts/{key}.mp3", "audio_mime": "audio/mpeg", "words": words, "duration": round(dur, 3), "cached": False}
-            if req.inline_audio and len(mp3_bytes) <= 320_000:
-                resp["audio_b64"] = base64.b64encode(mp3_bytes).decode("ascii")
-            return resp
+                audio = await asyncio.to_thread(synth_openai_sync, text, api_key, voice_id, speed)
+            return audio, estimate_word_timings(text, len(text) / 14.5)
+
+        try:
+            return await cached_clip(
+                f"pro|{req.provider}|{voice_id}|{round(speed, 2)}|{text}", synthesize, req.inline_audio, estimated=True,
+            )
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Erreur {req.provider} : {e}")
 
     try:
-        return await _generate_edge_tts_cached(
-            text=text,
-            voice=req.voice,
-            rate=req.rate,
-            pitch=req.pitch,
-            tape_factor=req.tape_factor,
-            inline_audio=req.inline_audio,
-        )
+        return await edge_clip(req, text)
     except Exception as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        log.warning("Voice synthesis failed: %r", e)
+        raise HTTPException(status_code=503, detail="La voix de Hana ne répond pas. Réessaie dans un instant.")
 
 
 async def _prewarm_core_audio():
-    """Silently pre-synthesize opening book lines, poke scold reactions, and summary intro on boot for 0ms instant playback!"""
+    """Voices the first lines a visitor is likely to hear, so that they start at once."""
     await asyncio.sleep(0.35)
-    sem = asyncio.Semaphore(4)
-    # (text, is_narration) pairs matching tts-player.js _computeProsody exactly for 100% cache hits!
-    items: list[tuple[str, bool]] = [
+    lines: list[tuple[str, bool]] = [
         ("Eh ! Arrête et concentre-toi !", True),
         ("Oh ! J’ai dit arrête ! Concentre-toi sur ton examen !", True),
         ("Mais tu le fais exprès ? Arrête de me toucher et révise un peu !", True),
         ("Hmph ! Concentre-toi un peu, sinon je t’interroge tout de suite !", True),
     ]
-    try:
-        book = load_book("le-dieu-du-carnage")
-        for seg in book.get("segments", [])[:8]:
-            txt = (seg.get("tts_text") or seg.get("text") or "").strip()
-            if txt:
-                items.append((txt, seg.get("type") == "stage_direction"))
+    for path in BOOKS_DIR.glob("*.json"):
+        book = load_book(path.stem)
+        lines += [(s.get("tts_text") or s["text"], s.get("type") == "stage_direction") for s in book.get("segments", [])[:6]]
         for step in book.get("study", {}).get("audio_summary_script", [])[:3]:
-            txt = (step.get("text") or "").strip()
-            if txt:
-                first_sent = re.split(r"(?<=[.!?…])\s+", txt)[0]
-                items.append((first_sent, True))
-        # Also pre-warm opening sentence of the top quick-chat replies for instant voice chat!
-        for sample_q in (
-            "salut",
-            "Résume en 30s",
-            "Pourquoi Annette vomit ?",
-            "Symbole du hamster",
-            "Tous les personnages",
-            "Plan d'examen",
-        ):
-            _, spoken, _ = answer_le_dieu_du_carnage(sample_q, book, 8, "", "Hana", [])
-            if spoken:
-                first_chunk = re.split(r"(?<=[.!?…])\s+", spoken.strip())[0]
-                if first_chunk:
-                    items.append((first_chunk, True))
-    except Exception:
-        pass
+            lines.append((re.split(r"(?<=[.!?…])\s+", step["text"].strip())[0], True))
 
-    def match_client_rate(txt: str, is_narr: bool) -> str:
-        low = txt.lower()
-        delta = 0
-        if is_narr and re.search(r"silence|flottement|temps|long", low):
-            delta = -6
-        elif is_narr:
-            delta = -2
-        elif "!" in txt and re.search(r"merde|conne|abruti|furieu|hurle|tais-toi|carnage|vomi", low):
-            delta = 6
-        elif "!" in txt:
-            delta = 4
-        elif "?" in txt:
-            delta = 2
-        elif re.search(r"pleure|triste|pauvre|désolé|malheur", low):
-            delta = -5
-        return format_rate_pct(2 + delta)
+    slots = asyncio.Semaphore(4)
 
-    async def warm_one(t: str, is_narr: bool):
-        async with sem:
+    async def warm(text: str, narration: bool):
+        async with slots:
             try:
-                await _generate_edge_tts_cached(
-                    text=t,
-                    voice="fr-BE-CharlineNeural",
-                    rate=match_client_rate(t, is_narr),
-                    pitch="+0Hz",
-                    tape_factor=1.20,
-                    inline_audio=False,
-                )
-            except Exception:
-                pass
+                await api_tts(TTSRequest(text=text, narration=narration, inline_audio=False))
+            except HTTPException:
+                pass  # already logged; the line is voiced on demand
 
-    await asyncio.gather(*(warm_one(t, n) for t, n in items))
+    await asyncio.gather(*(warm(*line) for line in lines))
 
 
 @app.on_event("startup")
@@ -714,7 +483,7 @@ def api_list_books(x_client_id: Optional[str] = Header(default=None)):
 
     # Prioritize Le Dieu du carnage first, then user's private books alphabetically
     books.sort(key=lambda x: (0 if x["id"] == "le-dieu-du-carnage" else 1, x["title"].lower()))
-    return {"books": books}
+    return {"books": books, "ai": hana_ai.provider_name()}
 
 
 @app.get("/api/books/{book_id}")
@@ -798,357 +567,15 @@ def api_pdf_page(
         doc.close()
 
 
-# ===== Upload Any New PDF Book (Zero-Crash + Automatic Server/Browser OCR!) =====
-def _build_book_data_from_pages(
-    pages_text: list[tuple[int, str]],
-    title: str,
-    book_id: str,
-    pdf_filename: str,
-    num_pages: int,
-) -> dict:
-    segments = []
-    seg_id = 0
-    all_text_blocks = []
+# ===== Imports (PDF, EPUB, text), with OCR for scans =====
+def is_builtin(book_id: str) -> bool:
+    return (BOOKS_DIR / f"{book_id}.json").exists()
 
-    for pno, raw_txt in pages_text:
-        txt = (raw_txt or "").strip()
-        if not txt:
-            continue
-        all_text_blocks.append({"source": f"Page {pno + 1}", "text": txt})
-        raw_paras = re.split(r"\n\s*\n+", txt)
-        for para in raw_paras:
-            clean = re.sub(r"-\s*\n\s*", "", para)
-            clean = re.sub(r"\s+", " ", clean).strip()
-            if len(clean) < 3:
-                continue
-            if len(clean) > 340:
-                sents = re.split(r"(?<=[.!?…])\s+", clean)
-                buf = ""
-                for s in sents:
-                    # Hard-split mega run-on sentences without punctuation so TTS stays fast
-                    while len(s) > 340:
-                        cut = s.rfind(" ", 0, 310)
-                        if cut < 120:
-                            cut = 310
-                        piece, s = s[:cut].strip(), s[cut:].strip()
-                        if buf:
-                            segments.append({
-                                "id": seg_id,
-                                "page": pno + 1,
-                                "sheet": pno,
-                                "side": "full",
-                                "phase": f"Page {pno + 1}",
-                                "speaker": None,
-                                "type": "dialogue",
-                                "text": buf.strip(),
-                                "tts_text": buf.strip(),
-                                "footnotes": [],
-                            })
-                            seg_id += 1
-                            buf = ""
-                        segments.append({
-                            "id": seg_id,
-                            "page": pno + 1,
-                            "sheet": pno,
-                            "side": "full",
-                            "phase": f"Page {pno + 1}",
-                            "speaker": None,
-                            "type": "dialogue",
-                            "text": piece,
-                            "tts_text": piece,
-                            "footnotes": [],
-                        })
-                        seg_id += 1
-                    if len(buf) + len(s) > 320 and buf:
-                        segments.append({
-                            "id": seg_id,
-                            "page": pno + 1,
-                            "sheet": pno,
-                            "side": "full",
-                            "phase": f"Page {pno + 1}",
-                            "speaker": None,
-                            "type": "dialogue",
-                            "text": buf.strip(),
-                            "tts_text": buf.strip(),
-                            "footnotes": [],
-                        })
-                        seg_id += 1
-                        buf = s
-                    else:
-                        buf = (buf + " " + s).strip()
-                if buf:
-                    segments.append({
-                        "id": seg_id,
-                        "page": pno + 1,
-                        "sheet": pno,
-                        "side": "full",
-                        "phase": f"Page {pno + 1}",
-                        "speaker": None,
-                        "type": "dialogue",
-                        "text": buf.strip(),
-                        "tts_text": buf.strip(),
-                        "footnotes": [],
-                    })
-                    seg_id += 1
-            else:
-                segments.append({
-                    "id": seg_id,
-                    "page": pno + 1,
-                    "sheet": pno,
-                    "side": "full",
-                    "phase": f"Page {pno + 1}",
-                    "speaker": None,
-                    "type": "dialogue",
-                    "text": clean,
-                    "tts_text": clean,
-                    "footnotes": [],
-                })
-                seg_id += 1
 
-    # Auto-generate rich exam study pack (summary, key themes, figures, quotes, dissertation plans & quiz) for ANY uploaded PDF!
-    sample_bullets = []
-    if segments:
-        step = max(1, len(segments) // 6)
-        for i in range(0, len(segments), step):
-            s = segments[i]
-            snippet = s["text"][:210] + ("…" if len(s["text"]) > 210 else "")
-            sample_bullets.append(f"Page {s['page']} : {snippet}")
-            if len(sample_bullets) >= 6:
-                break
-
-    chapters = []
-    seen_pages = set()
-    step_p = max(1, num_pages // 8)
-    for s in segments:
-        if s["page"] not in seen_pages and (s["page"] == 1 or (s["page"] - 1) % step_p == 0):
-            seen_pages.add(s["page"])
-            chapters.append({
-                "title": f"Page {s['page']} — {s['text'][:42]}…",
-                "page": s["page"],
-                "start_index": s["id"],
-            })
-
-    # Extract meaningful keywords/themes & proper figures from the real text
-    fr_stop = {
-        "dans", "pour", "avec", "sans", "mais", "donc", "alors", "comme", "quand", "cette", "cest",
-        "etre", "avoir", "faire", "dire", "tout", "tous", "toute", "toutes", "plus", "moins", "tres",
-        "bien", "aussi", "elle", "elles", "nous", "vous", "leur", "leurs", "sont", "etait", "etaient",
-        "avait", "avaient", "apres", "avant", "entre", "encore", "toujours", "jamais", "meme", "autres",
-        "autre", "celui", "celle", "ceux", "dont", "vers", "chez", "sous", "page", "chapitre", "partie",
-        "peut", "peuvent", "doit", "fait", "faut", "ainsi", "alors", "depuis", "pendant", "contre",
-        "parce", "quel", "quelle", "quels", "quelles", "notre", "votre", "leurs", "elles", "ils",
-        "etant", "ayant", "sera", "serait", "seront", "aurait", "aura", "etre", "voici", "voila",
-        "the", "and", "for", "that", "with", "this", "from", "have", "were", "their", "about",
-    }
-    word_counts: dict[str, int] = {}
-    word_display: dict[str, str] = {}
-    word_example: dict[str, tuple[int, str]] = {}
-    proper_counts: dict[str, int] = {}
-    proper_example: dict[str, tuple[int, str]] = {}
-
-    for s in segments:
-        txt = s["text"]
-        pg = s["page"]
-        # Key concepts (length >= 5)
-        for w in re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]{5,}", txt):
-            norm = unicodedata.normalize("NFKD", w.lower()).encode("ascii", "ignore").decode("ascii")
-            if len(norm) < 5 or norm in fr_stop:
-                continue
-            word_counts[norm] = word_counts.get(norm, 0) + 1
-            if norm not in word_display:
-                word_display[norm] = w.lower()
-            if norm not in word_example and len(txt) >= 45:
-                word_example[norm] = (pg, txt[:220])
-        # Mid-sentence capitalized proper names (characters / historical figures / places)
-        for m in re.finditer(r"(?<=[a-zà-öø-ÿ,;:]\s)([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,18})\b", txt):
-            name = m.group(1)
-            nn = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode("ascii")
-            if nn in fr_stop or len(nn) < 3:
-                continue
-            proper_counts[name] = proper_counts.get(name, 0) + 1
-            if name not in proper_example:
-                proper_example[name] = (pg, txt[:200])
-
-    top_concepts = sorted(word_counts.items(), key=lambda kv: kv[1], reverse=True)[:6]
-    auto_themes = []
-    for norm, cnt in top_concepts:
-        disp = word_display.get(norm, norm).capitalize()
-        pg, ex = word_example.get(norm, (1, ""))
-        auto_themes.append({
-            "category": f"NOTION CLÉ · {cnt}×",
-            "title": disp,
-            "meaning": f"Terme récurrent ({cnt} occurrences) dans « {title} ». Passage repère (page {pg}) : « {ex} »",
-            "exam_use": f"Appuie-toi sur la notion de « {disp} » (p. {pg}) pour structurer un argument précis dans ta copie.",
-        })
-
-    top_figures = [kv for kv in sorted(proper_counts.items(), key=lambda kv: kv[1], reverse=True) if kv[1] >= 2][:6]
-    auto_characters = []
-    for name, cnt in top_figures:
-        pg, ex = proper_example.get(name, (1, ""))
-        auto_characters.append({
-            "name": name,
-            "role": f"Figure repérée · {cnt} mentions (dès p. {pg})",
-            "summary": f"Nom propre cité {cnt} fois dans « {title} ». Observe son rôle dès la page {pg} et son évolution au fil du texte.",
-            "evolution": f"Utilise la recherche dans « Livre en direct » sur « {name} » pour retrouver toutes ses apparitions.",
-            "quote": ex[:150] + ("…" if len(ex) > 150 else ""),
-        })
-
-    # Key expressive sentences for exam quotes
-    quote_candidates = []
-    for s in segments:
-        t = s["text"].strip()
-        if 45 <= len(t) <= 210:
-            score = 0
-            if "«" in t or '"' in t:
-                score += 4
-            if "!" in t or "?" in t:
-                score += 2
-            norm_t = unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode("ascii")
-            for norm, _ in top_concepts[:4]:
-                if norm in norm_t:
-                    score += 2
-            quote_candidates.append((score, s["page"], t))
-    quote_candidates.sort(key=lambda x: x[0], reverse=True)
-    auto_quotes = []
-    used_q_pages = set()
-    for _, pg, qt in quote_candidates:
-        if pg in used_q_pages and len(quote_candidates) > 8:
-            continue
-        used_q_pages.add(pg)
-        auto_quotes.append({
-            "speaker": f"Page {pg}",
-            "theme": title[:32],
-            "quote": qt,
-            "analysis": f"Passage clé repéré page {pg} de « {title} » : utile pour illustrer ton argumentation par une citation exacte.",
-        })
-        if len(auto_quotes) >= 6:
-            break
-
-    top_labels = [word_display[k].capitalize() for k, _ in top_concepts[:3]]
-    theme_phrase = ", ".join(top_labels) if top_labels else "les thèmes majeurs du texte"
-    auto_plans = [
-        {
-            "subject": f"Quels sont les enjeux essentiels développés dans « {title} » ?",
-            "problematique": f"Comment « {title} » articule-t-il {theme_phrase} pour construire sa progression et convaincre le lecteur ?",
-            "parts": [
-                {"title": "I. Mise en place et contexte initial", "details": f"Présenter le cadre dès la page 1 et identifier les notions fondatrices ({theme_phrase})."},
-                {"title": "II. Développement et tensions majeures", "details": f"Analyser les passages centraux (pages {max(1, num_pages // 3)} à {max(1, (2 * num_pages) // 3)}) en citant des extraits précis du texte."},
-                {"title": "III. Portée et bilan d'ensemble", "details": "Synthétiser l'évolution jusqu'aux dernières pages et ouvrir sur la portée générale du document."},
-            ],
-        },
-        {
-            "subject": f"Comment analyser efficacement un extrait de « {title} » le jour de l'examen ?",
-            "problematique": "Quelle méthode suivre pour relier l'extrait étudié aux grands axes de l'œuvre ou du cours ?",
-            "parts": [
-                {"title": "I. Situer précisément le passage", "details": "Indiquer la page, ce qui précède et le rôle du passage dans la progression globale."},
-                {"title": "II. Relever 2 à 3 mots-clés et citations", "details": f"S'appuyer sur les champs lexicaux dominants ({theme_phrase}) et commenter les formulations marquantes."},
-                {"title": "III. Conclure avec une synthèse claire", "details": "Répondre directement à la question posée et montrer ce que l'extrait apporte à l'ensemble."},
-            ],
-        },
-    ]
-
-    # Auto-generated comprehension quiz grounded 100% in real PDF text!
-    auto_quiz = []
-    if len(top_concepts) >= 3:
-        c0 = word_display[top_concepts[0][0]].capitalize()
-        c0_cnt = top_concepts[0][1]
-        auto_quiz.append({
-            "question": f"Quelle notion clé revient le plus souvent dans « {title} » ?",
-            "options": [
-                f"« {c0} » ({c0_cnt} occurrences)",
-                "La mécanique quantique appliquée",
-                "L'astronomie antique",
-                "La gastronomie médiévale",
-            ],
-            "answer": 0,
-            "explanation": f"« {c0} » apparaît {c0_cnt} fois dans ton document : c'est un axe central à maîtriser pour l'examen !",
-        })
-    if len(segments) >= 4:
-        # Ask where key passages occur (Beginning / Middle / End) using real excerpts
-        milestones = [
-            (0, "Au tout début du document", 0),
-            (len(segments) // 2, "Vers le milieu du document", 1),
-            (len(segments) - 1, "Vers la fin du document", 2),
-        ]
-        for s_idx, ans_label, ans_i in milestones:
-            s_obj = segments[s_idx]
-            excerpt = s_obj["text"][:105] + ("…" if len(s_obj["text"]) > 105 else "")
-            auto_quiz.append({
-                "question": f"À quel moment de « {title} » trouve-t-on ce passage : « {excerpt} » ?",
-                "options": [
-                    "Au tout début du document",
-                    "Vers le milieu du document",
-                    "Vers la fin du document",
-                    "Ce passage n'est pas dans le document",
-                ],
-                "answer": ans_i,
-                "explanation": f"Ce passage figure bien page {s_obj['page']} ({ans_label.lower()}).",
-            })
-    if len(top_figures) >= 1:
-        f0_name, f0_cnt = top_figures[0]
-        f0_pg, _ = proper_example.get(f0_name, (1, ""))
-        auto_quiz.append({
-            "question": f"Quelle figure / nom propre joue un rôle récurrent dans « {title} » (dès la page {f0_pg}) ?",
-            "options": [
-                "Alexandre le Grand",
-                f0_name,
-                "Napoléon III",
-                "Cléopâtre",
-            ],
-            "answer": 1,
-            "explanation": f"« {f0_name} » est mentionné {f0_cnt} fois dans ton PDF, dès la page {f0_pg}.",
-        })
-
-    return {
-        "id": book_id,
-        "title": title,
-        "author": "Mon PDF privé",
-        "pdf_file": pdf_filename,
-        "has_pdf": True,
-        "is_spread_pdf": False,
-        "num_pages": num_pages,
-        "num_segments": len(segments),
-        "chapters": chapters,
-        "segments": segments,
-        "reference_corpus": all_text_blocks,
-        "study": {
-            "overview": {
-                "pitch": f"Pack de révision complet généré automatiquement à partir des {num_pages} pages de « {title} » : résumé clé, notions dominantes ({theme_phrase}), citations exactes, plans et quiz !",
-                "intro_speech": f"Voici la fiche express de {title}, un document de {num_pages} pages autour de {theme_phrase}.",
-                "facts": [
-                    f"Document : {title}",
-                    f"Volume : {num_pages} pages · {len(segments)} passages synchronisés",
-                    f"Notions dominantes repérées : {theme_phrase}",
-                ],
-                "bullets": sample_bullets or ["Document importé avec succès."],
-                "exam_tip": f"Pour cartonner sur « {title} », appuie-toi sur les notions clés ({theme_phrase}) et utilise les flashcards + le quiz juste au-dessus !",
-            },
-            "audio_summary_script": [
-                {"title": f"Aperçu · {title}", "text": f"Voici les points essentiels que j'ai repérés dans {title}, qui compte {num_pages} pages."},
-                *[{"title": f"Passage clé {i+1}", "text": b} for i, b in enumerate(sample_bullets[:5])],
-            ],
-            "phases": [
-                {
-                    "title": c["title"],
-                    "pages": f"Page {c['page']}",
-                    "jump_index": c["start_index"],
-                    "summary": segments[c["start_index"]]["text"][:260],
-                    "exam_point": f"Repère clé page {c['page']} pour situer la progression du document.",
-                }
-                for c in chapters[:6]
-            ],
-            "characters": auto_characters,
-            "symbols_and_themes": auto_themes,
-            "quotes": auto_quotes,
-            "essay_plans": auto_plans,
-            "quiz": auto_quiz,
-        },
-        "chat_suggestions": [
-            f"Résume-moi « {title} » simplement",
-            "Que se passe-t-il au début ?",
-            "Quels sont les points importants pour un examen ?",
-        ],
-    }
+def save_private_book(client_id: str, book: dict) -> None:
+    books_dir, _, _ = get_user_dirs(client_id)
+    (books_dir / f"{book['id']}.json").write_text(json.dumps(book, ensure_ascii=False), encoding="utf-8")
+    _BOOK_CACHE[(f"u:{client_id}", book["id"])] = book
 
 
 def _run_tesseract_on_page(page, pno: int) -> str:
@@ -1181,61 +608,32 @@ def _run_tesseract_on_page(page, pno: int) -> str:
             pass
 
 
-def extract_generic_pdf(pdf_path: Path, title: str, book_id: str) -> dict:
+def extract_document(pdf_path: Path, title: str, book_id: str) -> dict:
     try:
         doc = pymupdf.open(str(pdf_path))
     except Exception as e:
         raise ValueError(f"Ce fichier n'est pas un PDF valide ou est endommagé ({e}).")
-
-    try:
-        if doc.needs_pass:
-            if not doc.authenticate(""):
-                raise ValueError("Ce PDF est protégé par un mot de passe. Déverrouille-le d'abord puis réessaie.")
-
+    with doc:
+        if doc.needs_pass and not doc.authenticate(""):
+            raise ValueError("Ce PDF est protégé par un mot de passe. Déverrouille-le d'abord puis réessaie.")
         num_pages = len(doc)
         if num_pages == 0:
             raise ValueError("Ce PDF ne contient aucune page.")
 
-        max_pages = min(num_pages, 300)
-        pages_text: list[tuple[int, str]] = []
-        pages_needing_ocr: list[int] = []
-        total_native_chars = 0
-
-        # Pass 1: Fast native text extraction (never touches tesseract!)
-        for pno in range(max_pages):
-            page = doc[pno]
-            txt = (page.get_text("text") or "").strip()
-            if len(txt) < 10:
-                # Try block extraction in case text is inside special layout boxes
-                try:
-                    blocks = page.get_text("blocks") or []
-                    btxt = "\n\n".join(str(b[4]).strip() for b in blocks if len(b) > 4 and str(b[4]).strip())
-                    if len(btxt) > len(txt):
-                        txt = btxt
-                except Exception:
-                    pass
-            if txt:
-                total_native_chars += len(txt)
-                pages_text.append((pno, txt))
-            elif pno < 25:
-                try:
-                    if page.get_images():
-                        pages_needing_ocr.append(pno)
-                except Exception:
-                    pages_needing_ocr.append(pno)
-
-        # Pass 2: Only run server-side OCR if the PDF is genuinely scanned (very little native text) AND tesseract exists!
-        if HAS_TESSERACT and pages_needing_ocr and total_native_chars < 300:
-            ocr_results: dict[int, str] = {pno: txt for pno, txt in pages_text}
-            for pno in pages_needing_ocr[:25]:
-                ocr_txt = _run_tesseract_on_page(doc[pno], pno)
-                if ocr_txt:
-                    ocr_results[pno] = ocr_txt
-            pages_text = sorted(ocr_results.items(), key=lambda kv: kv[0])
-    finally:
-        doc.close()
-
-    return _build_book_data_from_pages(pages_text, title, book_id, pdf_path.name, num_pages)
+        pages: dict[int, list[str]] = {}
+        scanned = []
+        for pno in range(min(num_pages, MAX_PAGES)):
+            blocks = page_blocks(doc[pno])
+            if blocks:
+                pages[pno] = blocks
+            elif len(scanned) < 25 and doc[pno].get_images():
+                scanned.append(pno)
+        if HAS_TESSERACT and scanned and sum(len(b) for blocks in pages.values() for b in blocks) < 300:
+            for pno in scanned:
+                text = _run_tesseract_on_page(doc[pno], pno)
+                if text:
+                    pages[pno] = re.split(r"\n\s*\n+", text)
+        return build_book(sorted(pages.items()), doc.get_toc(), title, book_id, pdf_path.name, num_pages)
 
 
 class ClientOcrPayload(BaseModel):
@@ -1256,28 +654,26 @@ async def api_upload_book(
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Le fichier envoyé est vide.")
     if len(raw_bytes) > 35 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="PDF trop volumineux (max 35 Mo).")
+        raise HTTPException(status_code=400, detail="Fichier trop volumineux (35 Mo maximum).")
 
-    is_pdf_ext = orig_name.lower().endswith(".pdf")
-    is_pdf_mime = (file.content_type or "").lower() == "application/pdf"
-    has_pdf_magic = b"%PDF" in raw_bytes[:1024]
-    if not (is_pdf_ext or is_pdf_mime or has_pdf_magic):
-        raise HTTPException(status_code=400, detail="Merci d'envoyer un vrai fichier .pdf !")
-    if not has_pdf_magic:
-        raise HTTPException(status_code=400, detail="Ce fichier ne ressemble pas à un vrai PDF (fichier corrompu ou non téléchargé d'iCloud).")
+    suffix = Path(orig_name).suffix.lower()
+    if b"%PDF" not in raw_bytes[:1024] and suffix not in IMPORT_SUFFIXES:
+        raise HTTPException(status_code=400, detail="Format non pris en charge. Envoie un PDF, un EPUB, un MOBI, un FB2 ou un fichier texte.")
 
     stem_raw = Path(orig_name).stem or "livre"
     clean_stem = re.sub(r"[^a-zA-Z0-9àâäéèêëîïôöùûüçÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ _'-]", " ", stem_raw)
     clean_stem = re.sub(r"\s+", " ", clean_stem).strip()[:80] or "Mon livre"
     ascii_stem = unicodedata.normalize("NFKD", clean_stem).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_stem.lower()).strip("-") or f"livre-{int(time.time())}"
-    if slug == "le-dieu-du-carnage":
-        slug = f"le-dieu-du-carnage-{int(time.time())}"
+    if is_builtin(slug):
+        slug = f"{slug}-{int(time.time())}"
 
-    u_books_dir, u_pdfs_dir, u_pages_dir = get_user_dirs(safe_cid)
+    _, u_pdfs_dir, u_pages_dir = get_user_dirs(safe_cid)
     cache_key = (f"u:{safe_cid}", slug)
+    STUDY_JOBS.pop((safe_cid, slug), None)
 
     try:
+        raw_bytes = await asyncio.to_thread(to_pdf, raw_bytes, suffix)
         # Clear any stale page thumbnails if re-uploading with the same filename
         for old_png in u_pages_dir.glob(f"{slug}_*.png"):
             try:
@@ -1288,15 +684,14 @@ async def api_upload_book(
         pdf_path = u_pdfs_dir / f"{slug}.pdf"
         pdf_path.write_bytes(raw_bytes)
 
-        book_data = await asyncio.to_thread(extract_generic_pdf, pdf_path, clean_stem, slug)
-        book_data["author"] = "Mon PDF privé"
+        book_data = await asyncio.to_thread(extract_document, pdf_path, clean_stem, slug)
         book_data["is_private"] = True
     except HTTPException:
         raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Impossible de traiter ce PDF : {str(e)[:180]}")
+        raise HTTPException(status_code=400, detail=f"Impossible de lire ce fichier : {str(e)[:180]}")
 
     total_extracted_chars = sum(len(s.get("text", "")) for s in book_data["segments"])
     needs_browser_ocr = (
@@ -1325,15 +720,14 @@ async def api_upload_book(
             detail="Aucun texte lisible n'a été trouvé dans ce PDF (pages vides ou scan trop flou).",
         )
 
-    out_path = u_books_dir / f"{slug}.json"
-    out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _BOOK_CACHE[cache_key] = book_data
+    save_private_book(safe_cid, book_data)
 
     return {
         "id": slug,
         "title": book_data["title"],
         "num_pages": book_data["num_pages"],
         "num_segments": book_data["num_segments"],
+        "read_pages": min(book_data["num_pages"], MAX_PAGES),
         "needs_client_ocr": False,
         "is_private": True,
     }
@@ -1354,32 +748,29 @@ async def api_complete_client_ocr(
     if not pending:
         raise HTTPException(status_code=404, detail="Import OCR expiré, renvoie le PDF.")
 
-    pages_text: list[tuple[int, str]] = []
+    pages_text: list[tuple[int, list[str]]] = []
     for item in payload.pages:
         try:
             pno = int(item.get("page", 0))
             txt = str(item.get("text", "") or "").strip()
             if txt:
-                pages_text.append((pno, txt))
+                pages_text.append((pno, re.split(r"\n\s*\n+", txt)))
         except Exception:
             continue
 
-    book_data = _build_book_data_from_pages(
+    book_data = build_book(
         pages_text,
+        [],
         pending["title"],
         safe_id,
         pending["pdf_file"],
         pending["num_pages"],
     )
-    book_data["author"] = "Mon PDF privé"
     book_data["is_private"] = True
     if not book_data["segments"]:
         raise HTTPException(status_code=422, detail="L'OCR n'a trouvé aucun texte lisible dans ce PDF.")
 
-    u_books_dir, _, _ = get_user_dirs(safe_cid)
-    out_path = u_books_dir / f"{safe_id}.json"
-    out_path.write_text(json.dumps(book_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _BOOK_CACHE[cache_key] = book_data
+    save_private_book(safe_cid, book_data)
 
     return {
         "id": safe_id,
@@ -1416,10 +807,10 @@ async def api_restore_private_book(
         raise HTTPException(status_code=400, detail="Données du livre invalides.")
 
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(book_data.get("id", "")))
-    if not safe_id or safe_id == "le-dieu-du-carnage":
+    if not safe_id or is_builtin(safe_id):
         raise HTTPException(status_code=400, detail="Identifiant de livre invalide.")
 
-    u_books_dir, u_pdfs_dir, _ = get_user_dirs(safe_cid)
+    _, u_pdfs_dir, _ = get_user_dirs(safe_cid)
     book_data["id"] = safe_id
     book_data["is_private"] = True
     if not book_data.get("author"):
@@ -1431,16 +822,18 @@ async def api_restore_private_book(
     book_data["has_pdf"] = has_stored_pdf
 
     if pdf_file is not None:
-        raw_pdf = await pdf_file.read()
-        if raw_pdf and len(raw_pdf) <= 35 * 1024 * 1024 and b"%PDF" in raw_pdf[:1024]:
-            pdf_name = f"{safe_id}.pdf"
-            (u_pdfs_dir / pdf_name).write_bytes(raw_pdf)
-            book_data["pdf_file"] = pdf_name
-            book_data["has_pdf"] = True
+        raw_file = await pdf_file.read()
+        if raw_file and len(raw_file) <= 35 * 1024 * 1024:
+            try:
+                raw_pdf = await asyncio.to_thread(to_pdf, raw_file, Path(pdf_file.filename or "").suffix.lower())
+            except Exception as e:
+                log.warning("Original file of a restored book is unreadable: %r", e)  # its text is still restored
+            else:
+                (u_pdfs_dir / f"{safe_id}.pdf").write_bytes(raw_pdf)
+                book_data["pdf_file"] = f"{safe_id}.pdf"
+                book_data["has_pdf"] = True
 
-    out_path = u_books_dir / f"{safe_id}.json"
-    out_path.write_text(json.dumps(book_data, ensure_ascii=False), encoding="utf-8")
-    _BOOK_CACHE[(f"u:{safe_cid}", safe_id)] = book_data
+    save_private_book(safe_cid, book_data)
     return {"ok": True, "id": safe_id}
 
 
@@ -1454,7 +847,7 @@ async def api_delete_private_book(
     if not safe_cid:
         raise HTTPException(status_code=400, detail="Session personnelle manquante.")
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", book_id)
-    if not safe_id or safe_id == "le-dieu-du-carnage":
+    if not safe_id or is_builtin(safe_id):
         raise HTTPException(status_code=403, detail="Ce livre intégré ne peut pas être supprimé.")
 
     _BOOK_CACHE.pop((f"u:{safe_cid}", safe_id), None)
@@ -1473,29 +866,90 @@ async def api_delete_private_book(
     return {"ok": True, "deleted": safe_id}
 
 
-# ===== Literary & Conversational AI Brain ("Parler à Hana") =====
+# ===== Notes written by the AI, in the background =====
+STUDY_JOBS: dict[tuple[str, str], dict] = {}
+_STUDY_SLOTS = asyncio.Semaphore(2)
+_STUDY_TASKS: set[asyncio.Task] = set()
+_VISITS: dict[str, deque] = {}
+
+
+def allow(request: Request, action: str, limit: int, seconds: int) -> bool:
+    """Small per-visitor limit, so that one person cannot use up the shared AI key."""
+    # shortcut: kept in memory and based on the declared address, move to a real limiter if the site is abused
+    who = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
+    if len(_VISITS) > 5000:
+        _VISITS.clear()
+    visits = _VISITS.setdefault(f"{action}:{who}", deque())
+    now = time.monotonic()
+    while visits and visits[0] < now - seconds:
+        visits.popleft()
+    if len(visits) >= limit:
+        return False
+    visits.append(now)
+    return True
+
+
+def study_state(client_id: str, book: dict) -> dict:
+    study = book.get("study", {})
+    job = STUDY_JOBS.get((client_id, book["id"])) or {"status": "done" if study.get("complete") else "idle", "step": 0, "total": 0}
+    return {**job, "study": study if study.get("source") == "ia" else None}
+
+
+async def _run_study(client_id: str, book: dict) -> None:
+    job = STUDY_JOBS[(client_id, book["id"])]
+
+    def report(step: int, total: int, study: Optional[dict]) -> None:
+        job.update(step=step, total=total)
+        # Deleted or replaced meanwhile: its notes must not bring it back
+        if study and _BOOK_CACHE.get((f"u:{client_id}", book["id"])) is book:
+            book["study"] = study
+            save_private_book(client_id, book)
+
+    async with _STUDY_SLOTS:
+        try:
+            await asyncio.to_thread(hana_ai.write_study, book, report)
+            job["status"] = "done"
+        except hana_ai.BrainError as e:
+            job.update(status="error", error=str(e))
+        except Exception:
+            log.exception("Study notes failed")
+            job.update(status="error", error="Erreur inattendue pendant l'écriture des fiches.")
+
+
+@app.get("/api/books/{book_id}/study")
+def api_study_state(book_id: str, x_client_id: Optional[str] = Header(default=None)):
+    book, owner = load_book_with_scope(book_id, x_client_id)
+    return study_state(owner, book)
+
+
+@app.post("/api/books/{book_id}/study")
+async def api_write_study(book_id: str, request: Request, x_client_id: Optional[str] = Header(default=None)):
+    book, owner = load_book_with_scope(book_id, x_client_id)
+    if not owner:
+        raise HTTPException(status_code=403, detail="Les fiches de ce livre sont déjà écrites.")
+    if not hana_ai.provider():
+        raise HTTPException(status_code=503, detail="L'IA qui rédige les résumés n'est pas activée sur ce site.")
+    key = (owner, book["id"])
+    if STUDY_JOBS.get(key, {}).get("status") != "running":
+        if not allow(request, "study", 10, 3600):
+            raise HTTPException(status_code=429, detail="Tu as demandé beaucoup de résumés. Réessaie dans une heure.")
+        STUDY_JOBS[key] = {"status": "running", "step": 0, "total": 0}
+        task = asyncio.create_task(_run_study(owner, book))
+        _STUDY_TASKS.add(task)
+        task.add_done_callback(_STUDY_TASKS.discard)
+    return study_state(owner, book)
+
+
+# ===== Chat ("Parler à Hana") =====
 
 
 class ChatRequest(BaseModel):
     book_id: str
-    message: str
+    message: str = Field(max_length=4000)
     current_page: int = 1
     current_text: str = ""
     char_name: str = "Hana"
     history: list[dict] = []
-
-
-STOPWORDS_FR = {
-    "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "et", "ou", "est", "sont",
-    "dans", "sur", "pour", "par", "avec", "sans", "que", "qui", "quoi", "quel", "quelle",
-    "quels", "quelles", "comment", "pourquoi", "ce", "cet", "cette", "ces", "mon", "ma", "mes",
-    "ton", "ta", "tes", "son", "sa", "ses", "nous", "vous", "ils", "elles", "je", "tu", "il",
-    "elle", "on", "me", "te", "se", "ne", "pas", "plus", "moins", "tres", "bien", "fait",
-    "peux", "peut", "moi", "toi", "lui", "leur", "leurs", "tout", "tous", "toute", "toutes",
-    "etre", "avoir", "faire", "dire", "explique", "donne", "parle", "piece", "livre", "oeuvre",
-    "aussi", "mais", "donc", "alors", "comme", "quand", "elle", "ils", "cest", "jai", "quil",
-    "vraiment", "genre", "truc", "chose", "savoir", "veux", "voudrais", "dis", "raconte",
-}
 
 
 def norm_fr(text: str) -> str:
@@ -1550,105 +1004,6 @@ def has_any(q_norm: str, phrases: list[str]) -> bool:
             if re.search(rf"\b{re.escape(p)}", q_norm):
                 return True
     return False
-
-
-def tokenize_fr(text: str):
-    q = norm_fr(text)
-    words = re.findall(r"[a-z0-9]{3,}", q)
-    return [w for w in words if w not in STOPWORDS_FR]
-
-
-def search_passages(book: dict, query: str, top_k: int = 3):
-    q_tokens = set(tokenize_fr(query))
-    if not q_tokens:
-        return []
-    scored = []
-    # Search reference corpus first (analyses & summary)
-    for item in book.get("reference_corpus", []):
-        txt = item["text"]
-        low = norm_fr(txt)
-        hits = sum(2.5 if re.search(rf"\b{re.escape(tok[:6])}", low) else 0 for tok in q_tokens)
-        if hits > 0:
-            scored.append((hits + 0.6, item["source"], txt))
-    # Search play segments
-    for seg in book.get("segments", []):
-        low = norm_fr(seg["text"])
-        hits = sum(2.0 if re.search(rf"\b{re.escape(tok[:6])}", low) else 0 for tok in q_tokens)
-        if hits > 0:
-            lbl = f"Page {seg['page']}" + (f" ({seg['speaker']})" if seg.get("speaker") else "")
-            scored.append((hits, lbl, seg["text"]))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return scored[:top_k]
-
-
-def _call_optional_llm_chat(req: ChatRequest, book: dict) -> Optional[tuple[str, str, str]]:
-    """Optional real LLM brain if GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY is configured in environment."""
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not (gemini_key or groq_key or openai_key):
-        return None
-
-    hits = search_passages(book, req.message, top_k=2)
-    ctx_snippets = "\n".join(f"- [{src}] {re.sub(r'\\s+', ' ', txt).strip()[:280]}" for _, src, txt in hits)
-    overview = book.get("study", {}).get("overview", {})
-    pitch = overview.get("pitch", "")
-
-    sys_prompt = (
-        f"Tu es {req.char_name}, une compagne d'anime 3D super mignonne, chaleureuse, intelligente et bienveillante "
-        f"(style Itsuki Nakano : sérieuse pour les études mais douce, encourageante et naturelle). "
-        f"Tu aides l'utilisateur en français à comprendre et réviser le livre « {book['title']} » ({book.get('author', '')}). "
-        f"Page actuelle : {req.current_page}. Résumé rapide : {pitch}. "
-        f"Extraits pertinents :\n{ctx_snippets}\n"
-        f"Règles : réponds en français naturel (3 à 6 phrases max, clair, simple, chaleureux, jamais robotique). "
-        f"Si l'utilisateur discute normalement (salut, ça va, blague, stress), réponds-lui naturellement avec ton caractère doux d'héroïne d'anime !"
-    )
-
-    hist_msgs = []
-    for h in (req.history or [])[-6:]:
-        role = "assistant" if h.get("role") == "hana" else "user"
-        txt = str(h.get("text") or "").strip()[:400]
-        if txt:
-            hist_msgs.append({"role": role, "content": txt})
-    hist_msgs.append({"role": "user", "content": req.message.strip()})
-
-    try:
-        if groq_key or openai_key:
-            url = "https://api.groq.com/openai/v1/chat/completions" if groq_key else "https://api.openai.com/v1/chat/completions"
-            model = "llama-3.3-70b-versatile" if groq_key else "gpt-4o-mini"
-            key = groq_key or openai_key
-            payload = json.dumps({
-                "model": model,
-                "messages": [{"role": "system", "content": sys_prompt}, *hist_msgs],
-                "max_tokens": 340,
-                "temperature": 0.7,
-            }).encode("utf-8")
-            http_req = urllib.request.Request(
-                url, data=payload,
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(http_req, timeout=14) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            reply = data["choices"][0]["message"]["content"].strip()
-        else:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
-            contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in hist_msgs]
-            payload = json.dumps({
-                "system_instruction": {"parts": [{"text": sys_prompt}]},
-                "contents": contents,
-                "generationConfig": {"maxOutputTokens": 340, "temperature": 0.7},
-            }).encode("utf-8")
-            http_req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(http_req, timeout=14) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-
-        spoken = re.sub(r"[*_`#>•]+", "", reply)
-        spoken = re.sub(r"\s+", " ", spoken).strip()[:480]
-        return reply, spoken, "happy"
-    except Exception:
-        return None
 
 
 CHAT_QUIZ_BANK = [
@@ -2143,7 +1498,7 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
         return r, spoken, "relaxed"
 
     # 23. Generic retrieval in the book text, when it has any (only when truly strong match!)
-    hits = search_passages(book, msg, top_k=2)
+    hits = find_passages(book, msg, top_k=2)
     if hits and hits[0][0] >= 2.5:
         best_src, best_txt = hits[0][1], hits[0][2]
         excerpt = re.sub(r"\s+", " ", best_txt).strip()[:320]
@@ -2169,14 +1524,21 @@ def answer_le_dieu_du_carnage(msg: str, book: dict, current_page: int, current_t
 
 
 @app.post("/api/chat")
-def api_chat(req: ChatRequest, x_client_id: Optional[str] = Header(default=None)):
+def api_chat(req: ChatRequest, request: Request, x_client_id: Optional[str] = Header(default=None)):
     book = load_book(req.book_id, x_client_id)
 
-    # 1. If a real LLM API key is configured on the server, use it first!
-    llm_res = _call_optional_llm_chat(req, book)
-    if llm_res:
-        reply, spoken, emotion = llm_res
-        return {"reply": reply, "spoken_reply": spoken, "emotion": emotion}
+    # 1. Real AI, when a key is configured
+    if hana_ai.provider():
+        if not allow(request, "chat", 15, 60):
+            raise HTTPException(status_code=429, detail="Tu vas trop vite pour moi ! Laisse-moi une petite minute.")
+        try:
+            reply, spoken, emotion = hana_ai.chat(
+                book, req.message, req.current_page, req.current_text, req.char_name, req.history,
+                find_passages(book, req.message, 6),
+            )
+            return {"reply": reply, "spoken_reply": spoken, "emotion": emotion}
+        except hana_ai.BrainError:
+            pass  # logged by hana_ai; the answers below still help
 
     # 2. Rich built-in French conversational + literary brain for Le Dieu du carnage
     if book["id"] == "le-dieu-du-carnage":
@@ -2197,11 +1559,15 @@ def api_chat(req: ChatRequest, x_client_id: Optional[str] = Header(default=None)
         spoken = f"Voici l'essentiel de {book['title']} : " + " ".join(bullets[:3])
         return {"reply": reply, "spoken_reply": spoken[:420], "emotion": "happy"}
 
-    hits = search_passages(book, req.message, top_k=3)
+    hits = find_passages(book, req.message, top_k=3)
+    note = find_note(book, req.message)
+    if note:
+        source = f"\n\n**{hits[0][1]}** : « {textwrap.shorten(hits[0][2], 260, placeholder='…')} »" if hits else ""
+        return {"reply": note + source, "spoken_reply": re.sub(r"[*_]+", "", note)[:420], "emotion": "happy"}
     if hits:
-        parts = [f"• **{src}** : « {re.sub(r'\\s+', ' ', txt).strip()[:260]}… »" for _, src, txt in hits]
+        parts = [f"• **{src}** : « {textwrap.shorten(txt, 260, placeholder='…')} »" for _, src, txt in hits]
         reply = f"Voici les passages que j'ai trouvés dans **{book['title']}** :\n\n" + "\n".join(parts)
-        spoken = f"Dans {book['title']}, à la {hits[0][1]}, on lit : {re.sub(r'\\s+', ' ', hits[0][2]).strip()[:260]}"
+        spoken = f"Dans {book['title']}, à la {hits[0][1]}, on lit : {textwrap.shorten(hits[0][2], 260, placeholder='…')}"
         return {"reply": reply, "spoken_reply": spoken, "emotion": "relaxed"}
 
     reply = f"Je n'ai pas trouvé ce mot exact dans **{book['title']}** 😅 Essaie avec un mot-clé du texte ou demande-moi un **résumé** !"

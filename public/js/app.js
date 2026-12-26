@@ -1,6 +1,7 @@
-import { AnimeVRMStage } from './vrm-stage.js?v=9';
-import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio, MUSIC_TRACKS } from './tts-player.js?v=13';
+import { AnimeVRMStage } from './vrm-stage.js?v=10';
+import { NeuralTTSPlayer, VOICE_PRESETS, AmbientStudyAudio, MUSIC_TRACKS } from './tts-player.js?v=14';
 
+const FABLES_ID = 'fables-de-la-fontaine';
 const SPEED_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3, 1.5];
 
 const POKE_SCOLD_LINES = [
@@ -120,7 +121,7 @@ async function restorePrivateBookToServer(record) {
     const fd = new FormData();
     fd.append('book_json', JSON.stringify(record.bookData));
     if (record.pdfBlob) {
-      fd.append('pdf_file', record.pdfBlob, `${record.id}.pdf`);
+      fd.append('pdf_file', record.pdfBlob, record.fileName || `${record.id}.pdf`);
     }
     const res = await fetch('/api/books/restore', {
       method: 'POST',
@@ -332,7 +333,7 @@ const tts = new NeuralTTSPlayer({
     }
   },
   onWord: (wordObj, wordIdx) => {
-    stage.setCurrentWord(wordObj.text);
+    stage.setCurrentWord(wordObj.text, wordObj.duration / (tts.audio.playbackRate || 1));
     highlightSubtitleWord(wordIdx);
     if (state.isReadingBook) {
       highlightBookWord(state.currentIndex, wordIdx, wordObj.text);
@@ -375,11 +376,23 @@ const tts = new NeuralTTSPlayer({
 });
 
 // ===== Subtitles Rendering & Zero-Lag Karaoke Sync =====
+// The voice engine returns bare words: take each one from the text with the punctuation that follows it
+function withPunctuation(words, text) {
+  let from = 0;
+  const starts = words.map((w) => {
+    const at = text.indexOf(w.text, from);
+    if (at >= 0) from = at + w.text.length;
+    return at;
+  });
+  if (starts.includes(-1)) return words.map((w) => w.text);
+  return starts.map((at, i) => text.slice(i ? at : 0, starts[i + 1] ?? text.length).trim());
+}
+
 function renderSubtitles(speakerLabel, text, words) {
   $('subtitle-speaker').textContent = speakerLabel.toUpperCase();
   const container = $('subtitle-text');
   const tokens = (words && words.length > 0)
-    ? words.map((w) => w.text)
+    ? withPunctuation(words, text || '')
     : (text || '').split(/\s+/).filter(Boolean);
 
   container.innerHTML = tokens
@@ -431,6 +444,8 @@ async function loadBookList() {
     if (res.ok) {
       const data = await res.json();
       serverBooks = data.books || [];
+      state.ai = data.ai || '';
+      updateAiNotice();
     }
   } catch {}
 
@@ -531,6 +546,108 @@ function renderBookSelectors() {
   });
 }
 
+// ===== Real notes, written by the AI in the background =====
+function updateAiNotice() {
+  const el = $('ai-notice');
+  if (!el) return;
+  el.hidden = !state.ai;
+  el.textContent = `Pour rédiger le résumé et le quiz, le texte du document est envoyé à une IA (${state.ai}). N’importe pas de document confidentiel.`;
+}
+
+async function callStudyApi(bookId, method) {
+  const call = () => fetch(`/api/books/${encodeURIComponent(bookId)}/study`, { method, headers: apiHeaders() });
+  let res = await call();
+  if (res.status === 404) {
+    // The hosted server forgets private books when it restarts
+    const rec = await PrivateBookVault.get(bookId);
+    if (rec && await restorePrivateBookToServer(rec)) res = await call();
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Erreur ${res.status}`);
+  return data;
+}
+
+async function rememberStudy(bookId, study) {
+  const rec = await PrivateBookVault.get(bookId);
+  if (rec?.bookData && !rec.bookData.study?.complete) {
+    rec.bookData.study = study;
+    await PrivateBookVault.put(rec);
+  }
+}
+
+let _studyRun = 0;
+async function writeStudyWithAi() {
+  const book = state.book;
+  if (!state.ai || !book?.is_private) return;
+  const run = ++_studyRun;
+  const show = (job) => {
+    state.studyJob = job;
+    renderStudyBanner();
+  };
+  show({ status: 'running', step: 0, total: 0 });
+  try {
+    let job = await callStudyApi(book.id, 'POST');
+    for (;;) {
+      if (run !== _studyRun || state.book !== book) return;
+      const isNew = job.study && (book.study?.source !== 'ia' || (job.study.complete && !book.study.complete));
+      if (isNew) {
+        book.study = job.study;
+        if (job.study.complete) state.quizState = createFreshQuizState();
+        renderStudySection();
+      }
+      if (job.status !== 'running') break;
+      show(job);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      job = await callStudyApi(book.id, 'GET');
+    }
+    if (job.status === 'done') {
+      await rememberStudy(book.id, book.study);
+      showToast('Ton résumé est prêt. Appuie sur « Écouter le résumé ».', 3600);
+      show(null);
+    } else {
+      show({ status: 'error', error: job.error || 'L’écriture s’est interrompue.' });
+    }
+  } catch (err) {
+    if (run === _studyRun && state.book === book) show({ status: 'error', error: err.message });
+  }
+}
+
+function renderStudyBanner() {
+  let el = $('study-ai-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'study-ai-banner';
+    el.setAttribute('role', 'status');
+    $('study-content').before(el);
+  }
+  const { book, studyJob: job } = state;
+  const study = book?.study;
+  el.hidden = !study || !book.is_private;
+  if (el.hidden) return;
+
+  el.className = 'study-ai-banner';
+  if (job?.status === 'running') {
+    const where = job.total ? ` Étape ${Math.min(job.step + 1, job.total)} sur ${job.total}.` : '';
+    el.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>${escapeHtml(state.charName)} lit le document et écrit ton résumé…${where} Tu peux continuer pendant ce temps.</span>
+      <progress max="${job.total || 1}" ${job.total ? `value="${job.step}"` : ''} aria-label="Avancement du résumé"></progress>`;
+    return;
+  }
+  let text = 'Ces fiches reprennent les phrases clés du document.';
+  let action = state.ai ? 'Écrire un vrai résumé' : '';
+  if (job?.status === 'error') {
+    text = `Le résumé n’a pas pu être terminé : ${job.error}`;
+    action = 'Réessayer';
+  } else if (study.complete) {
+    el.className = 'source-note';
+    text = `Résumé écrit par une IA (${study.provider}) à partir de ${study.coverage} % du texte. Vérifie les points importants dans le document.`;
+    action = '';
+  } else if (!state.ai) {
+    text += ' La rédaction par IA n’est pas activée sur ce site.';
+  }
+  el.innerHTML = `<span>${escapeHtml(text)}</span>${action ? `<button type="button" class="btn-pill primary" id="btn-write-study">${action}</button>` : ''}`;
+  $('btn-write-study')?.addEventListener('click', writeStudyWithAi);
+}
+
 let _openBookToken = 0;
 
 async function openBook(bookId) {
@@ -578,6 +695,8 @@ async function openBook(bookId) {
   }
 
   state.book = loadedBook;
+  state.studyJob = null;
+  if (!restoredFromVault && loadedBook.study?.complete) rememberStudy(loadedBook.id, loadedBook.study);
   const maxIdx = Math.max(0, (state.book.segments?.length || 1) - 1);
   const savedIdx = Math.min(maxIdx, getSavedBookPos(state.book.id));
   state.currentIndex = savedIdx;
@@ -594,7 +713,7 @@ async function openBook(bookId) {
   document.title = `${state.book.title} · Hana Studio`;
   $('book-search-input').value = '';
   const phaseCount = state.book.study?.phases?.length || 0;
-  $('subpill-phases').textContent = phaseCount ? `Les ${phaseCount} phases` : 'Les phases';
+  $('subpill-phases').textContent = phaseCount > 1 ? `Les ${phaseCount} phases` : 'Les phases';
   updatePdfAvailability();
   $('active-book-subtitle').textContent = `${state.book.title}${state.book.author ? ' · ' + state.book.author : ''}`;
   $('book-select').value = state.book.id;
@@ -606,6 +725,9 @@ async function openBook(bookId) {
   updateProgressUI(savedIdx);
   updateReadingControls();
   updatePlayButtonUI();
+  renderSubtitles(`${state.charName} · Prête`, isStudyOnly()
+    ? `« ${state.book.title} » est ouvert. Appuie sur Lire et je te fais le résumé.`
+    : `« ${state.book.title} » est ouvert. Appuie sur Lire et je commence.`);
   if (savedIdx > 0) scrollToSegment(savedIdx, 'auto');
   if (!restoredFromVault) {
     syncPdfToSegment(savedIdx);
@@ -640,12 +762,17 @@ function renderStudyOnlyNotice(container) {
       <p>Le texte de l’œuvre est protégé par le droit d’auteur : il n’est pas inclus ici. Les fiches, les flashcards et le quiz sont tous là. Pour écouter le livre, ajoute ton propre PDF.</p>
       <div class="notice-actions">
         <button type="button" class="btn-pill primary" id="btn-notice-study">Ouvrir les fiches</button>
-        <button type="button" class="btn-pill" id="btn-notice-upload">Ajouter mon PDF</button>
+        <button type="button" class="btn-pill" id="btn-notice-upload">Ajouter mon document</button>
+        ${state.books.some((b) => b.id === FABLES_ID) ? '<button type="button" class="btn-pill" id="btn-notice-fables">Écouter une fable</button>' : ''}
       </div>
     </div>
   `;
   $('btn-notice-study').addEventListener('click', () => switchTab('study'));
   $('btn-notice-upload').addEventListener('click', () => $('btn-quick-upload').click());
+  $('btn-notice-fables')?.addEventListener('click', async () => {
+    await openBook(FABLES_ID);
+    startReadingFrom(0);
+  });
 }
 
 function updateReadingControls() {
@@ -950,9 +1077,8 @@ function startReadingFrom(idx, step = 1) {
   syncPdfToSegment(targetIdx);
 
   const textToRead = getSpeakableText(seg);
-  const speakerLabel = seg.speaker
-    ? `${seg.speaker} · p. ${seg.page}`
-    : `${state.charName} (Didascalie · p. ${seg.page})`;
+  const reader = seg.type === 'stage_direction' ? `${state.charName} (didascalie)` : state.charName;
+  const speakerLabel = `${seg.speaker || reader} · p. ${seg.page}`;
 
   tts.speak(textToRead, {
     isBookLine: true,
@@ -1218,6 +1344,7 @@ function revealActiveSubpill() {
 }
 
 function renderStudySection() {
+  renderStudyBanner();
   const container = $('study-content');
   const study = state.book?.study;
   if (!study) {
@@ -1875,6 +2002,10 @@ async function sendChatMessage(rawText) {
         });
       }
     }
+    if (resp.status === 429) {
+      const { detail } = await resp.json().catch(() => ({}));
+      throw new Error(detail || 'Tu vas trop vite pour moi !', { cause: 'limit' });
+    }
     if (!resp.ok) throw new Error(`Chat HTTP ${resp.status}`);
     const data = await resp.json();
     stage.setThinking(false);
@@ -1891,7 +2022,7 @@ async function sendChatMessage(rawText) {
     showChatTyping(false);
     setStatus('Prête à lire', 'idle');
     if (state.book === askedBook) {
-      appendChatBubble('hana', 'Je n’arrive pas à joindre le serveur. Ta question est toujours dans le champ : réessaie dans un instant.', null, true);
+      appendChatBubble('hana', err.cause === 'limit' ? err.message : 'Je n’arrive pas à joindre le serveur. Ta question est toujours dans le champ : réessaie dans un instant.', null, true);
       if (input && !input.value) input.value = msg;
     }
   } finally {
@@ -2416,21 +2547,20 @@ async function runClientSidePdfOcr(bookId, numPages, statusEl) {
   return await res.json();
 }
 
-async function handlePdfUpload(file) {
-  const isPdf = file && (
-    file.name.toLowerCase().endsWith('.pdf')
-    || (file.type || '').toLowerCase() === 'application/pdf'
-  );
-  if (!isPdf) {
-    showToast('Choisis un fichier .pdf !');
+const IMPORT_TYPES = /\.(pdf|epub|mobi|fb2|txt|md)$/i;
+
+async function handleFileImport(file) {
+  if (!file) return;
+  if (!IMPORT_TYPES.test(file.name) && file.type !== 'application/pdf') {
+    showToast('Choisis un PDF, un EPUB, un MOBI, un FB2 ou un fichier texte.', 4000);
     return;
   }
   if (file.size > 35 * 1024 * 1024) {
-    showToast(`Ce PDF fait ${Math.round(file.size / 1048576)} Mo : la limite est de 35 Mo.`, 4500);
+    showToast(`Ce fichier fait ${Math.round(file.size / 1048576)} Mo : la limite est de 35 Mo.`, 4500);
     return;
   }
   const statusEl = $('upload-status');
-  statusEl.textContent = `📖 Extraction et analyse de « ${file.name} » en cours…`;
+  statusEl.textContent = `Lecture de « ${file.name} » en cours…`;
 
   const formData = new FormData();
   formData.append('file', file);
@@ -2463,14 +2593,15 @@ async function handlePdfUpload(file) {
           id: data.id,
           bookData: fullBookData,
           pdfBlob: file,
+          fileName: file.name,
           updatedAt: Date.now(),
         });
       }
     } catch {}
 
     statusEl.textContent = savedLocally
-      ? `« ${data.title} » est prêt : ${data.num_pages} pages, ${data.num_segments} passages.`
-      : `« ${data.title} » est prêt, mais ce navigateur n’a pas pu en garder une copie. Conserve ton PDF pour le réimporter plus tard.`;
+      ? `« ${data.title} » est prêt : ${data.num_pages} pages, ${data.num_segments} passages.${data.read_pages < data.num_pages ? ` Document très long : la lecture s’arrête à la page ${data.read_pages}.` : ''}`
+      : `« ${data.title} » est prêt, mais ce navigateur n’a pas pu en garder une copie. Garde ton fichier pour le réimporter plus tard.`;
     showToast(`« ${data.title} » ajouté à ta bibliothèque`, 3000);
     await loadBookList();
     await openBook(data.id);
@@ -2479,6 +2610,7 @@ async function handlePdfUpload(file) {
     } else {
       switchTab('reader');
     }
+    writeStudyWithAi();
   } catch (err) {
     statusEl.textContent = `❌ ${err.message}`;
     showToast(`Erreur d’import : ${err.message}`, 4500);
@@ -3179,6 +3311,20 @@ function bindUI() {
 
   // PDF Upload dropzone
   const dz = $('pdf-dropzone');
+  $('btn-paste-import').addEventListener('click', async () => {
+    const text = $('paste-text').value.trim();
+    if (text.length < 20) {
+      showToast('Colle d’abord un texte d’au moins une phrase.');
+      $('paste-text').focus();
+      return;
+    }
+    const title = $('paste-title').value.replace(/[\\/:*?"<>|.]+/g, ' ').trim() || text.split(/\s+/).slice(0, 6).join(' ').slice(0, 60);
+    const button = $('btn-paste-import');
+    button.disabled = true;
+    await handleFileImport(new File([text], `${title}.txt`, { type: 'text/plain' }));
+    button.disabled = false;
+  });
+
   const fileIn = $('pdf-upload-input');
   dz.addEventListener('click', (e) => { if (e.target !== fileIn) fileIn.click(); });
   dz.addEventListener('keydown', (e) => {
@@ -3188,7 +3334,7 @@ function bindUI() {
     }
   });
   fileIn.addEventListener('change', (e) => {
-    if (e.target.files?.[0]) handlePdfUpload(e.target.files[0]);
+    if (e.target.files?.[0]) handleFileImport(e.target.files[0]);
     e.target.value = '';
   });
   dz.addEventListener('dragover', (e) => {
@@ -3199,7 +3345,7 @@ function bindUI() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('dragover');
-    if (e.dataTransfer.files?.[0]) handlePdfUpload(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files?.[0]) handleFileImport(e.dataTransfer.files[0]);
   });
 
   // Mobile virtual keyboard guard (zero auto-zoom, zero viewport jump, zero overlap)

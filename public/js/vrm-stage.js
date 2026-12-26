@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { frenchVisemes } from './visemes.js?v=1';
 
 const PHONEME_VOWELS = ['aa', 'ih', 'ou', 'ee', 'oh'];
 const EMOTION_NAMES = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
@@ -79,7 +80,7 @@ export class AnimeVRMStage {
       powerPreference: 'high-performance',
     });
     const isNarrowInit = window.innerWidth < 900;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrowInit ? 1.35 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isNarrowInit ? 1.75 : 2));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -500,10 +501,11 @@ export class AnimeVRMStage {
       // Ensure BOTH VRM 0.x and VRM 1.0 face the camera (+Z)
       VRMUtils.rotateVRM0(vrm);
 
+      const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
       vrm.scene.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.frustumCulled = false;
-        }
+        if (!obj.isMesh) return;
+        obj.frustumCulled = false;
+        for (const mat of [].concat(obj.material)) this._sharpenTextures(mat, aniso);
       });
 
       // Normalize standing height so feet touch y = 0 and head sits around y ~ 1.42
@@ -582,6 +584,30 @@ export class AnimeVRMStage {
     }
   }
 
+  _sharpenTextures(mat, aniso) {
+    // MToon exposes its maps through uniforms, standard materials as own properties.
+    const values = [...Object.values(mat), ...Object.values(mat.uniforms || {}).map((u) => u?.value)];
+    for (const tex of values) {
+      if (!tex?.isTexture || tex.isDataTexture || tex.isCompressedTexture || tex.isRenderTargetTexture) continue;
+      tex.anisotropy = aniso;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      if (tex.image) tex.needsUpdate = true;
+    }
+  }
+
+  // Average frame over 40 ms (a 30 fps screen is fine) for 2 s: one pixel-ratio step down, never under 1.
+  _adaptQuality(rawDt) {
+    if (!this.vrm || rawDt > 0.25) return; // loading hitch or tab switch
+    this._perfTime = (this._perfTime || 0) + rawDt;
+    this._perfFrames = (this._perfFrames || 0) + 1;
+    if (this._perfTime < 2) return;
+    const slow = this._perfTime / this._perfFrames > 0.04;
+    this._perfTime = this._perfFrames = 0;
+    const ratio = this.renderer.getPixelRatio();
+    if (slow && ratio > 1) this.renderer.setPixelRatio(Math.max(1, ratio - 0.25));
+  }
+
   _recalibrateCameraPresets(animate = false) {
     const headY = this._headY || 1.40;
     const isPortrait = this.camera.aspect < 0.72;
@@ -639,6 +665,7 @@ export class AnimeVRMStage {
   }
 
   setSpeaking(speaking, isReadingBook = false) {
+    if (!speaking) this._hasLevel = false;
     this.isSpeaking = speaking;
     this.isReadingBook = speaking && isReadingBook;
   }
@@ -656,10 +683,29 @@ export class AnimeVRMStage {
 
   setAudioLevel(level) {
     this.audioLevel = THREE.MathUtils.clamp(level, 0, 1);
+    if (this.audioLevel > 0.02) this._hasLevel = true;
   }
 
-  setCurrentWord(word) {
+  setCurrentWord(word, durationSec = 0.3) {
     this.currentWord = word || '';
+    this._visemes = frenchVisemes(this.currentWord);
+    // Numbers or symbols have no readable letters: keep a neutral opening.
+    if (!this._visemes.length && /\d/.test(this.currentWord)) {
+      this._visemes = [{ shape: { aa: 0.6, ih: 0, ou: 0, ee: 0, oh: 0 }, weight: 1 }];
+    }
+    this._visemeTotal = this._visemes.reduce((n, x) => n + x.weight, 0);
+    this._wordStartMs = performance.now();
+    this._wordDurMs = (durationSec > 0 ? durationSec : 0.3) * 1000;
+  }
+
+  _currentViseme(nowMs) {
+    let at = ((nowMs - this._wordStartMs) / this._wordDurMs) * this._visemeTotal;
+    if (!(at < this._visemeTotal)) return null; // word over (or never set)
+    for (const v of this._visemes) {
+      at -= v.weight;
+      if (at < 0) return v.shape;
+    }
+    return null;
   }
 
   setEmotion(emotion, intensity = 0.55) {
@@ -670,32 +716,6 @@ export class AnimeVRMStage {
     }
     this.targetEmotion = emotion;
     this.emotionIntensity = THREE.MathUtils.clamp(intensity, 0, 0.85);
-  }
-
-  _wordToVowelWeights(word) {
-    const w = (word || '').toLowerCase();
-    const out = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
-    if (!w) {
-      out.aa = 0.6;
-      return out;
-    }
-    // French vowel analysis for natural anime mouth shapes
-    if (/ou|u|û|ù/.test(w)) out.ou += 0.75;
-    if (/o|ô|au|eau/.test(w)) out.oh += 0.75;
-    if (/a|à|â/.test(w)) out.aa += 0.85;
-    if (/i|î|ï|y|é/.test(w)) out.ih += 0.65;
-    if (/e|è|ê|ai|ei/.test(w)) out.ee += 0.65;
-
-    const sum = out.aa + out.ih + out.ou + out.ee + out.oh;
-    if (sum < 0.05) {
-      out.aa = 0.55;
-      out.ee = 0.35;
-    } else {
-      // Normalize slightly while emphasizing dominant vowel
-      const max = Math.max(out.aa, out.ih, out.ou, out.ee, out.oh, 1);
-      for (const k of PHONEME_VOWELS) out[k] /= max;
-    }
-    return out;
   }
 
   _applyPose(t, dt) {
@@ -886,25 +906,23 @@ export class AnimeVRMStage {
       try { em.setValue(name, this.currentEmotions[name]); } catch {}
     }
 
-    // 3. Phoneme + Audio-envelope Real-Time Lip Sync
-    const lipSpeed = 1 - Math.exp(-24 * dt);
+    // 3. Lip sync: viseme timeline of the current word, scaled by the audio level
+    let shape = null;
+    let openness = 0;
     if (this.isSpeaking) {
-      const synthRipple = 0.55 + 0.45 * Math.sin(t * 17.5 + Math.cos(t * 7.3));
-      const openness = this.audioLevel > 0.02
-        ? THREE.MathUtils.clamp(this.audioLevel * 1.35, 0.08, 0.92)
-        : THREE.MathUtils.clamp(synthRipple * 0.62, 0.05, 0.72);
-      const vowels = this._wordToVowelWeights(this.currentWord);
-      for (const v of PHONEME_VOWELS) {
-        const target = vowels[v] * openness;
-        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, target, lipSpeed);
-        try { em.setValue(v, this.currentMouth[v]); } catch {}
+      shape = this._currentViseme(performance.now());
+      if (this._hasLevel) {
+        openness = this.audioLevel > 0.02 ? THREE.MathUtils.clamp(this.audioLevel * 1.35, 0.2, 0.92) : 0;
+      } else {
+        // Browser speech synthesis gives no audio level: fake a ripple.
+        openness = 0.45 + 0.18 * Math.sin(t * 17.5 + Math.cos(t * 7.3));
       }
-    } else {
-      const closeSpeed = 1 - Math.exp(-15 * dt);
-      for (const v of PHONEME_VOWELS) {
-        this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, 0, closeSpeed);
-        try { em.setValue(v, this.currentMouth[v]); } catch {}
-      }
+    }
+    const lipSpeed = 1 - Math.exp(-dt / 0.02); // ~60 ms to settle
+    for (const v of PHONEME_VOWELS) {
+      const target = shape ? shape[v] * openness : 0;
+      this.currentMouth[v] = THREE.MathUtils.lerp(this.currentMouth[v] || 0, target, lipSpeed);
+      try { em.setValue(v, this.currentMouth[v]); } catch {}
     }
   }
 
@@ -986,6 +1004,7 @@ export class AnimeVRMStage {
     const rawDt = (nowMs - this._lastFrameMs) / 1000;
     this._lastFrameMs = nowMs;
     if (document.hidden) return;
+    this._adaptQuality(rawDt);
 
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsed += dt;
