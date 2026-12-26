@@ -192,11 +192,11 @@ SUMMARY_PROMPT = COMMON + """{
  "pitch": "de quoi parle le document, en 2 phrases simples",
  "bullets": ["6 idées ou événements essentiels, une phrase complète chacun, dans l'ordre"],
  "exam_tip": "le conseil le plus utile pour réussir une évaluation sur ce document",
- "audio": [{"title": "titre court", "text": "2 à 4 phrases que Hana dit à voix haute, comme une amie qui raconte"}],
+ "audio": [{"title": "titre court", "text": "2 à 4 phrases que Hana dit à voix haute, comme une amie qui raconte"}, {"title": "...", "text": "..."}],
  "phases": [{"title": "titre", "from_page": 1, "to_page": 3, "summary": "2 phrases", "exam_point": "ce qu'il faut retenir"}],
  "characters": [{"name": "personnage ou personne importante", "role": "rôle en quelques mots", "summary": "2 phrases", "evolution": "1 phrase", "quote": "citation exacte du texte, ou vide"}]
 }
-audio : 5 étapes qui, mises bout à bout, forment un vrai résumé oral. phases : 3 à 6. characters : 0 à 5, liste vide s'il n'y en a pas."""
+audio : une liste de 5 objets, un par étape, sans numéro dans le texte. Mis bout à bout, ils forment un vrai résumé oral. phases : 3 à 6. characters : 0 à 5, liste vide s'il n'y en a pas."""
 
 EXAM_PROMPT = COMMON + """{
  "themes": [{"category": "THÈME, NOTION ou SYMBOLE", "title": "nom", "meaning": "2 phrases", "exam_use": "comment s'en servir dans une copie, 1 phrase"}],
@@ -259,6 +259,10 @@ def summary_fields(raw: dict, book: dict) -> dict:
     whole = _squash(" ".join(s["text"] for s in segments))
     bullets = [t for t in map(_text, _items(raw, "bullets")) if t]
     audio = _rows(raw, "audio", ("title", "text"))
+    if len(audio) == 1:  # some models put all the steps in one numbered block
+        steps = [s for s in re.split(r"(?:^|\s)\d\.\s+(?=[A-ZÀ-Ý])", audio[0]["text"]) if s]
+        if len(steps) > 1:
+            audio = [{"title": f"Étape {n}", "text": s} for n, s in enumerate(steps, 1)]
     pitch = _text(raw.get("pitch"))
     if not pitch or not bullets or not audio:
         raise BrainError("L'IA a renvoyé un résumé incomplet.")

@@ -128,7 +128,7 @@ class FakeAI(BaseHTTPRequestHandler):
         if '"pitch"' in system:
             answer = json.dumps({
                 "pitch": "Un jardinier face à la sécheresse.", "bullets": ["Marcel arrose.", "La plante grandit."],
-                "exam_tip": "Retiens la photosynthèse.", "audio": [{"title": "Début", "text": "Marcel arrose ses tomates."}],
+                "exam_tip": "Retiens la photosynthèse.", "audio": [{"title": "Début", "text": "1. Marcel arrose ses tomates. 2. En 1793. La plante grandit."}],
                 "phases": [{"title": "Le jardin", "from_page": 1, "to_page": 99, "summary": "Il arrose."}, {"title": "sans résumé"}],
                 "characters": [{"name": "Marcel", "summary": "Le jardinier.", "quote": "Phrase inventée par l'IA."}],
             })
@@ -180,6 +180,7 @@ def test_ai_notes_are_checked_against_the_text(client, ai):
     assert study["complete"] and study["coverage"] == 100 and study["overview"]["pitch"].startswith("Un jardinier")
     assert [q["quote"] for q in study["quotes"]] == ["la sécheresse menace toutes les récoltes"]
     assert study["characters"][0]["quote"] == ""
+    assert [a["text"] for a in study["audio_summary_script"]] == ["Marcel arrose ses tomates.", "En 1793. La plante grandit."]
     assert len(study["phases"]) == 1
     assert [q["options"][q["answer"]] for q in study["quiz"]] == ["Marcel"]
 
